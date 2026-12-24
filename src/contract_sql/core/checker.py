@@ -129,13 +129,3 @@ def _expect(actual, wanted, what):
     if actual != wanted:
         raise PlanInvalid(f"{what} is {actual}, expected {wanted}")
 
-
-def require(plan, conditions):
-    """Refuse the plan unless every condition is still in the WHERE under its aggregate."""
-    while isinstance(plan, (Compute, Sort)):
-        plan = plan.input
-    where = plan.input.condition if isinstance(plan, Aggregate) and isinstance(plan.input, Filter) else None
-    present = () if where is None else where.items if isinstance(where, And) else (where,)
-    for condition in conditions:
-        if condition not in present:
-            raise PlanInvalid(f"a policy condition is missing from the plan: {condition}")

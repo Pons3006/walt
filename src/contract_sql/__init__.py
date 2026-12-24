@@ -20,9 +20,9 @@ def _standard():
     return Compiler(Registry.standard())
 
 
-def compile_contract(semantic_model: dict, contract: dict, dialect: str, context=None) -> CompileResult:
+def compile_contract(semantic_model: dict, contract: dict, dialect: str) -> CompileResult:
     """Compile with the built-in plug-ins. For your own, build a Compiler(Registry...)."""
-    return _standard().compile(semantic_model, contract, dialect, context)
+    return _standard().compile(semantic_model, contract, dialect)
 
 
 def generate_sql(semantic_model: dict, contract: dict, dialect: str) -> str:

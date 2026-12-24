@@ -20,7 +20,7 @@ from pathlib import Path
 
 from ..core.diagnostics import InvalidContract, UnsupportedFeature, suggest
 
-SOCKETS = ("lowering",)  # the only socket extensions fill today; policies and rewrite rules have their own
+SOCKETS = ("lowering",)  # the only socket extensions fill today; rewrite rules have their own
 
 
 @dataclass(frozen=True)

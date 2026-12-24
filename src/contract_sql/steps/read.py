@@ -1,4 +1,4 @@
-"""Read: upgrade old form versions, refuse unknown fields, validate each field against its
+"""Read: refuse unknown fields, validate each field against its
 extension's schema, then let the extension build its spec."""
 
 from ..core import form_schema
@@ -9,9 +9,6 @@ from ..core.pass_runner import Step
 def step(registry):
     def run(state):
         contract = state["contract"]
-        for upgrader in registry.upgraders:
-            if upgrader.applies(contract):
-                contract = upgrader.upgrade(contract)
         if not isinstance(contract, dict):
             raise InvalidContract("the contract must be an object", "contract")
         fields = [e.key for e in registry.extensions]

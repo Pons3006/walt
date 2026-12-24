@@ -4,7 +4,7 @@ import hashlib
 import json
 
 
-def stamp(version, dialect, extensions, contract, semantic_model, model_format, policies, rewrites, strategies):
+def stamp(version, dialect, extensions, contract, semantic_model, model_format, rewrites, strategies):
     return {
         "compiler": version,
         "dialect": dialect.label,
@@ -15,7 +15,6 @@ def stamp(version, dialect, extensions, contract, semantic_model, model_format, 
         "model_format": model_format,
         "extensions": {e.key: e.version for e in extensions},
         "options": {e.key: e.options for e in extensions if e.options},
-        "policies": list(policies),
         "rewrites": list(rewrites),
     }
 

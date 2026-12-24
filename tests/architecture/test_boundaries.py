@@ -5,9 +5,7 @@ Each layer changes for one reason and may import only the layers below it:
     core        a new building block            imports nothing in the package
     measures    a new kind of number            core
     catalog     a new model format              core, measures
-    upgraders   a new form version              core
     extensions  a new kind of question          core, catalog, measures
-    policies    a new access rule               core, catalog
     rewrites    a new optimization              core, catalog
     dialects    a new database or SQL form      core
     steps       a new step in the trip          the layers above, never compiler
@@ -32,17 +30,15 @@ ALLOWED = {
     "core": {"core"},
     "measures": {"core", "measures"},
     "catalog": {"core", "measures", "catalog"},
-    "upgraders": {"core", "upgraders"},
     "extensions": {"core", "catalog", "measures", "extensions"},
-    "policies": {"core", "catalog", "policies"},
     "rewrites": {"core", "catalog", "rewrites"},
     "dialects": {"core", "dialects"},
     "steps": {"core", "catalog", "dialects", "steps"},
-    "compiler": {"core", "measures", "catalog", "upgraders", "extensions", "policies", "rewrites", "dialects", "steps",
+    "compiler": {"core", "measures", "catalog", "extensions", "rewrites", "dialects", "steps",
                  "compiler"},
     "testing": {"core", "compiler", "testing"},
 }
-PAST_LOWERING = ("core", "dialects", "policies", "rewrites", "steps")
+PAST_LOWERING = ("core", "dialects", "rewrites", "steps")
 MODULES = sorted(p for p in PACKAGE.rglob("*.py") if p.parent != PACKAGE)
 
 

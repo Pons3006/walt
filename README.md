@@ -314,7 +314,6 @@ flowchart LR
 | resolve | Looks up every name in the semantic model. | `total_revenue` means the sum of `fact_sales.revenue`. |
 | check | Checks rules that span several parts of the contract. | A total row needs a `group_by`. |
 | lower | Builds the plan. | "Join stores, keep 2026, sum revenue per region." |
-| protect | Adds access rules that the contract can't remove. | "Only rows for this customer." None are set up by default. |
 | rewrite | Swaps in a simpler plan that gives the same answer. | `LEFT JOIN` becomes `JOIN` when the `WHERE` already drops sales with no match. An outer `SELECT` that only repeats its columns is dropped. |
 | verify | Checks the finished plan for mistakes. | No join that counts the same sale twice. |
 | adapt | Changes the plan to fit the chosen database. | Postgres 9.4 has no `GROUPING SETS`, so the total row is built another way. |
@@ -424,7 +423,7 @@ The benchmark adds 200 made-up metrics, `m0` to `m199`, to the model. Each test 
 | 50 | 2.26 | 2.33 | 2.37 | 2.39 | 2.45 | 2.48 | 0 |
 | 200 | 7.71 | 7.91 | 8.03 | 8.09 | 9.62 | 9.87 | 0 |
 
-The time grows in a straight line, by about 37 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics the slowest of 1000 calls takes 9.87 ms, just under the budget. That is the real limit, because p50 is already 7.9 ms. The adapt step is the largest of the nine steps, so merging its three checks into one walk is the change to make first if contracts get that large.
+The time grows in a straight line, by about 37 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics the slowest of 1000 calls takes 9.87 ms, just under the budget. That is the real limit, because p50 is already 7.9 ms. The adapt step is the largest of the eight steps, so merging its three checks into one walk is the change to make first if contracts get that large.
 
 ## How this was built
 

@@ -34,21 +34,19 @@ GROUPS = {
     "strategies": "contract_sql.strategies",  # another way to write one construct for some dialects
     "measure_kinds": "contract_sql.measure_kinds",
     "catalog_adapters": "contract_sql.catalog_adapters",  # the entry name is the model format
-    "policies": "contract_sql.policies",
     "rewrite_rules": "contract_sql.rewrite_rules",
-    "upgraders": "contract_sql.upgraders",
 }
-LISTS = ("extensions", "dialects", "strategies", "measure_kinds", "policies", "rewrite_rules", "upgraders")
+LISTS = ("extensions", "dialects", "strategies", "measure_kinds", "rewrite_rules")
 
 
 class Registry:
-    def __init__(self, extensions=(), dialects=(), strategies=(), measure_kinds=(), catalog_adapters=None, policies=(),
-                 rewrite_rules=(), upgraders=(), options=None, model_format="json", steps=STEPS):
+    def __init__(self, extensions=(), dialects=(), strategies=(), measure_kinds=(), catalog_adapters=None,
+                 rewrite_rules=(), options=None, model_format="json", steps=STEPS):
         # Plug-ins by kind. Values differ in type (tuples, dicts, a string), hence Any.
         self._parts: dict[str, Any] = dict(extensions=tuple(extensions), dialects=tuple(dialects), strategies=tuple(strategies),
                            measure_kinds=tuple(measure_kinds),
-                           catalog_adapters=dict(catalog_adapters or {}), policies=tuple(policies),
-                           rewrite_rules=tuple(rewrite_rules), upgraders=tuple(upgraders),
+                           catalog_adapters=dict(catalog_adapters or {}),
+                           rewrite_rules=tuple(rewrite_rules),
                            options={k: dict(v) for k, v in (options or {}).items()}, model_format=model_format,
                            steps=tuple(steps))
         self.defs = _defs(self._parts["extensions"])
@@ -57,11 +55,9 @@ class Registry:
         # Plug-in strategies are tried before the built-in ones, which always end in a plain form.
         self.strategies = _strategies(self._parts["strategies"]) + BUILT_IN_STRATEGIES
         self.measure_kinds = tuple(_by_name(self._parts["measure_kinds"], "measure kind").values())
-        for kind in ("upgraders", "policies", "rewrite_rules"):
-            names = [p.name for p in self._parts[kind]]
-            if None in names or len(set(names)) != len(names):
-                raise ExtensionConflict(f"every one of the {kind.replace('_', ' ')} needs a unique name")
-        self.upgraders, self.policies = self._parts["upgraders"], self._parts["policies"]
+        names = [p.name for p in self._parts["rewrite_rules"]]
+        if None in names or len(set(names)) != len(names):
+            raise ExtensionConflict("every one of the rewrite rules needs a unique name")
         self.rewrite_rules = self._parts["rewrite_rules"]
         self.catalog_adapters = self._parts["catalog_adapters"]
         self.model_format = model_format
@@ -103,7 +99,7 @@ class Registry:
 
     def add(self, **plugins):
         """A new registry with more plug-ins, given by kind: extensions, dialects, strategies,
-        measure_kinds, policies, rewrite_rules, upgraders, or catalog_adapters as {format: function}."""
+        measure_kinds, rewrite_rules, or catalog_adapters as {format: function}."""
         parts = dict(self._parts)
         for kind, values in plugins.items():
             if kind == "catalog_adapters":
