@@ -1,0 +1,4 @@
+{
+  "metrics": [ { "name": "total_revenue" } ],
+  "group_by": [ "channel" ]
+}

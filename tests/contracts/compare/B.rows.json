@@ -1,0 +1,5 @@
+{"columns": ["region", "total_revenue_2025", "total_revenue_2026", "total_revenue_delta", "total_revenue_pct_change"],
+ "rows": [["North", 100, 250, 150, 150.0],
+          ["South", 200, 370, 170, 85.0],
+          ["West", 150, 90, -60, -40.0],
+          ["Total", 450, 710, 260, 57.78]]}
