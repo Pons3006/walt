@@ -1,0 +1,33 @@
+api = 1
+extension = "compare"
+version = "1.0.0"
+socket = "lowering"
+after = ["metrics"]  # rewrites the measures that metrics added
+needs = []           # FILTER clause preferred, CASE WHEN fallback
+lowers_to = ["filter", "aggregate", "compute"]
+
+[form]
+field = "compare"
+
+[form.schema]
+type = "object"
+required = ["dimension", "periods", "primary"]
+additionalProperties = false
+
+[form.schema.properties]
+dimension = { type = "string" }
+periods = { type = "array", minItems = 2, uniqueItems = true, items = { type = ["string", "integer"] } }
+primary = { type = ["string", "integer"], description = "the period delta and pct_change are measured for" }
+base = { type = ["string", "integer"], description = "the period they are measured against; needed with more than two periods" }
+outputs = { type = "array", minItems = 1, uniqueItems = true, items = { enum = ["values", "delta", "pct_change"] } }
+
+[options]
+outputs = ["values", "delta", "pct_change"]  # when the form names none
+value_column = "{metric}_{period}"
+delta_column = "{metric}_delta"
+pct_change_column = "{metric}_pct_change"
+
+[checks]
+CONTRACT_INVALID = "periods that repeat, a primary or base outside the periods, or a compared field that is also grouped"
+DIMENSION_UNKNOWN = "a dimension the catalog does not declare"
+FEATURE_UNSUPPORTED = "an unknown output or key"

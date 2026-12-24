@@ -1,0 +1,18 @@
+api = 1
+extension = "group_by"
+version = "1.0.0"
+socket = "lowering"
+after = []
+needs = []
+lowers_to = ["join", "aggregate", "sort", "compute"]
+
+[form]
+field = "group_by"
+schema = { type = "array", items = { type = "string" } }
+
+[options]
+nulls = "last"  # where rows with no group value sort: "first" or "last"
+
+[checks]
+CONTRACT_INVALID = "not a list of dimension names"
+DIMENSION_UNKNOWN = "a dimension the catalog does not declare"
