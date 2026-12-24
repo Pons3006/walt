@@ -49,8 +49,20 @@ def test_only_needed_tables_are_joined(model, contracts):
     assert "JOIN" not in sql
 
 
-def test_joins_are_left_joins(model, contracts):
-    for contract in contracts.values():
-        sql = generate_sql(model, contract, "duckdb")
-        joins = [line.strip() for line in sql.splitlines() if "JOIN" in line]
-        assert joins and all(line.startswith("LEFT JOIN") for line in joins)
+def joins(sql):
+    return [line.strip().split(" ON ")[0] for line in sql.splitlines() if "JOIN" in line]
+
+
+def test_a_join_is_left_unless_the_where_needs_its_table(model, contracts):
+    # A and B filter on the year in WHERE, so a sale with no date is dropped anyway.
+    assert joins(generate_sql(model, contracts["A"], "duckdb")) == ['JOIN "dim_calendar"']
+    assert joins(generate_sql(model, contracts["B"], "duckdb")) == ['LEFT JOIN "dim_store"', 'JOIN "dim_calendar"']
+    assert joins(generate_sql(model, contracts["C"], "duckdb")) == ['LEFT JOIN "dim_store"']
+
+
+def test_a_per_metric_filter_keeps_the_left_join(model):
+    # A per-metric filter counts only some rows. It must not drop the others.
+    contract = {"metrics": [{"name": "total_revenue"},
+                            {"name": "total_revenue", "as": "north",
+                             "filters": [{"field": "region", "op": "=", "value": "North"}]}]}
+    assert joins(generate_sql(model, contract, "duckdb")) == ['LEFT JOIN "dim_store"']

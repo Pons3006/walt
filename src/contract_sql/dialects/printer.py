@@ -117,7 +117,7 @@ class Printer:
         raise CompilerBug(f"cannot print {type(block).__name__} at this position")
 
     def source(self, block):
-        """FROM, LEFT JOIN and WHERE lines for a Filter, Join or Scan chain."""
+        """FROM, JOIN and WHERE lines for a Filter, Join or Scan chain."""
         where = None
         if isinstance(block, Filter):
             where, block = block.condition, block.input
@@ -129,7 +129,8 @@ class Printer:
             raise CompilerBug(f"cannot print {type(block).__name__} as a source")
         lines = [f"FROM {self.quote(block.table)}"]
         for j in reversed(joins):
-            lines.append(f"LEFT JOIN {self.quote(j.table)} ON {self.expr(j.left)} = {self.expr(j.right)}")
+            kind = "JOIN" if j.inner else "LEFT JOIN"
+            lines.append(f"{kind} {self.quote(j.table)} ON {self.expr(j.left)} = {self.expr(j.right)}")
         if where is not None:
             conditions = where.items if isinstance(where, And) else (where,)
             lines += [("WHERE " if i == 0 else "  AND ") + self.expr(c) for i, c in enumerate(conditions)]

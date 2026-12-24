@@ -12,7 +12,7 @@ FROM (
     SUM(CASE WHEN CAST("dim_calendar"."fiscal_year" AS VARCHAR) = '2026' THEN "fact_sales"."revenue" END) AS "total_revenue_2026"
   FROM "fact_sales"
   LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
-  LEFT JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
+  JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
   WHERE CAST("dim_calendar"."fiscal_year" AS VARCHAR) IN ('2025', '2026')
   GROUP BY CAST("dim_store"."region" AS VARCHAR)
   UNION ALL
@@ -23,7 +23,7 @@ FROM (
     SUM(CASE WHEN CAST("dim_calendar"."fiscal_year" AS VARCHAR) = '2026' THEN "fact_sales"."revenue" END) AS "total_revenue_2026"
   FROM "fact_sales"
   LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
-  LEFT JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
+  JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
   WHERE CAST("dim_calendar"."fiscal_year" AS VARCHAR) IN ('2025', '2026')
 ) AS q
 ORDER BY q."_grp", q."region" NULLS LAST

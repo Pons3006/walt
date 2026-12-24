@@ -181,13 +181,15 @@ class Scan:
 
 @dataclass(frozen=True)
 class Join:
-    """Attach `table` to every input row. Input rows are always kept (a left join)."""
+    """Attach `table` to every input row. Input rows with no match are kept (a left join),
+    unless `inner` is set, which a rewrite does only when a filter drops those rows anyway."""
 
     input: object
     table: str
     left: Col
     right: Col
     cardinality: str
+    inner: bool = False
 
 
 @dataclass(frozen=True)
