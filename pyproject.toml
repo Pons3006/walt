@@ -20,6 +20,11 @@ where = ["src"]
 "contract_sql.dialects" = ["profiles/*.toml"]
 "contract_sql" = ["py.typed"]
 
+[project.entry-points."contract_sql.dialects"]
+ansi = "contract_sql.dialects.base:ANSI"
+duckdb = "contract_sql.dialects.base:DUCKDB"
+postgres = "contract_sql.dialects.base:POSTGRES"
+
 [project.entry-points."contract_sql.measure_kinds"]
 additive = "contract_sql.measures.kinds:ADDITIVE"
 distinct_count = "contract_sql.measures.kinds:DISTINCT_COUNT"

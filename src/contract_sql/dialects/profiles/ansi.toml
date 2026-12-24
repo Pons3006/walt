@@ -1,0 +1,38 @@
+# The base dialect every other one inherits. It claims no optional capability, so every
+# plan uses the plain forms, which any SQL engine in the family accepts. It is also a
+# usable dialect: the tests run it on DuckDB and Postgres.
+name = "ansi"
+
+[capabilities]
+# true, false, or the first engine version that has the capability.
+filter_clause = false   # SUM(x) FILTER (WHERE ...)
+grouping_sets = false   # GROUP BY GROUPING SETS ((k), ())
+nulls_ordering = false  # ORDER BY x NULLS LAST
+
+[semantics]
+identifier_case = "preserve"    # how the engine stores a name written without quotes: lower, upper or preserve
+integer_division = "truncates"  # what int / int gives: truncates or real. Assume the worst.
+max_identifier_length = 128
+
+[types]
+text = "VARCHAR"
+real = "DOUBLE PRECISION"
+
+[functions]
+# Logical function -> template; {0}, {1} are the arguments. A function missing here is
+# refused by name for this dialect, never guessed.
+sum = "SUM({0})"
+count_distinct = "COUNT(DISTINCT {0})"
+nullif = "NULLIF({0}, {1})"
+
+[spelling]
+quote = '"'
+true = "TRUE"
+false = "FALSE"
+
+[probes]
+# One tiny query per capability. testing.probe() runs them on the real engine, so a
+# dialect cannot claim a capability its database lacks.
+filter_clause = "SELECT SUM(x) FILTER (WHERE x > 0) FROM (SELECT 1 AS x) AS t"
+grouping_sets = "SELECT x, COUNT(*) FROM (SELECT 1 AS x) AS t GROUP BY GROUPING SETS ((x), ())"
+nulls_ordering = "SELECT x FROM (SELECT 1 AS x) AS t ORDER BY x NULLS LAST"

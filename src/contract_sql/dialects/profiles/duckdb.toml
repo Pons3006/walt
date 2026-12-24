@@ -1,0 +1,14 @@
+# DuckDB: only what differs from ansi.
+name = "duckdb"
+inherits = "ansi"
+
+[capabilities]
+filter_clause = true
+grouping_sets = true
+nulls_ordering = true
+
+[semantics]
+integer_division = "real"  # DuckDB's / always returns a fraction; // truncates
+
+[functions]
+date_trunc_month = "date_trunc('month', {0})"
