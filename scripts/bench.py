@@ -6,7 +6,7 @@ It reports four things:
     cold start   a new process: import the package, then make the first call
     warm calls   the percentiles of every later call, for contracts A, B and C
     steps        where the time goes inside one call, step by step
-    scaling      how the time grows with the number of metrics in a contract
+    stress test  made-up contracts with 1 to 200 metrics, not the brief's contracts
 """
 
 import dataclasses
@@ -122,7 +122,8 @@ def big_model(metrics):
 
 
 def scaling(runs=1000):
-    print(f"Scaling: n metrics, each with its own filter, by region, with a total row, on duckdb, "
+    print(f"Stress test, made-up contracts, not the brief's: n of 200 added metrics, each with its own filter, "
+          f"by region, with a total row, on duckdb, "
           f"{runs} runs each, in ms")
     print(f"  {'metrics':>8}{HEADER}{'over budget':>13}")
     model = big_model(200)
