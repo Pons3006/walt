@@ -37,6 +37,9 @@ postgres = "contract_sql.dialects.base:POSTGRES"
 additive = "contract_sql.measures.kinds:ADDITIVE"
 distinct_count = "contract_sql.measures.kinds:DISTINCT_COUNT"
 
+[project.entry-points."contract_sql.rewrite_rules"]
+inner_join_when_filtered = "contract_sql.rewrites.built_in:INNER_JOIN_WHEN_FILTERED"
+
 [project.entry-points."contract_sql.catalog_adapters"]
 json = "contract_sql.catalog.json_model:load"
 

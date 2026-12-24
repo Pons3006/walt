@@ -72,7 +72,14 @@ def test_a_rewrite_that_changes_nothing_is_not_recorded(model, contracts):
         name = "noop"
 
     result = compiler(rewrite_rules=(Noop(),)).compile(model, contracts["B"], "duckdb")
-    assert result.lineage["rewrites"] == []
+    assert "noop" not in result.lineage["rewrites"]
+
+
+def test_built_in_rewrites_are_recorded(model, contracts):
+    rewrites = lambda name: compiler().compile(model, contracts[name], "duckdb").lineage["rewrites"]  # noqa: E731
+    assert rewrites("A") == ["inner_join_when_filtered"]
+    assert rewrites("B") == ["inner_join_when_filtered"]
+    assert rewrites("C") == []
 
 
 def test_upgraders_run_before_anything_reads_the_form(model):
