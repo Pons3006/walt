@@ -239,24 +239,24 @@ Each call is timed with `time.perf_counter_ns()` just before and just after it, 
 | Stress test | 200 warm-up calls, then the timed calls, for each size | 1000 per size |
 | `test_speed.py` | 1 warm-up call, then the timed calls, and it checks the median | 50 per case, 9 cases |
 
-With 100 samples, p99 and p99.9 are both the slowest sample. With 1000 samples, p99.9 is the slowest. The numbers below are from an Apple M2 with Python 3.13, with other programs running. The load average was 2.6.
+With 100 samples, p99 and p99.9 are both the slowest sample. With 1000 samples, p99.9 is the slowest. The numbers below are from an Apple M2 with Python 3.13, on battery power, with other programs open. The load average was 2.9.
 
 ### Warm calls
 
-These are all calls after the first, in milliseconds. 5 of the 30,000 calls went over 10 ms.
+These are all calls after the first, in milliseconds. None of the 30,000 calls went over 10 ms.
 
 | Contract | Dialect | min | p50 | p90 | p95 | p99 | p99.9 | max |
 |---|---|---|---|---|---|---|---|---|
-| A | duckdb | 0.171 | 0.173 | 0.178 | 0.185 | 0.199 | 0.213 | 0.219 |
-| A | postgres | 0.171 | 0.173 | 0.177 | 0.183 | 0.199 | 0.214 | 0.220 |
-| B | duckdb | 0.347 | 0.357 | 0.376 | 0.394 | 0.496 | 1.275 | 1.434 |
-| B | postgres | 0.346 | 0.362 | 0.420 | 0.480 | 1.257 | 4.023 | 11.935 |
-| C | duckdb | 0.162 | 0.171 | 0.205 | 0.276 | 1.062 | 7.791 | 67.897 |
-| C | postgres | 0.163 | 0.170 | 0.177 | 0.186 | 0.204 | 0.296 | 0.533 |
+| A | duckdb | 0.167 | 0.175 | 0.190 | 0.195 | 0.209 | 0.370 | 0.533 |
+| A | postgres | 0.167 | 0.174 | 0.178 | 0.188 | 0.200 | 0.222 | 0.241 |
+| B | duckdb | 0.345 | 0.356 | 0.369 | 0.376 | 0.393 | 0.416 | 0.428 |
+| B | postgres | 0.347 | 0.358 | 0.369 | 0.378 | 0.398 | 0.424 | 0.441 |
+| C | duckdb | 0.163 | 0.169 | 0.173 | 0.179 | 0.196 | 0.219 | 0.251 |
+| C | postgres | 0.164 | 0.169 | 0.174 | 0.183 | 0.203 | 0.375 | 0.530 |
 
-Up to p95, every row stays within 0.5 ms. The p50 for each contract is the same on both dialects, because the same nine steps run. B takes twice as long as A and C because it has the most plan blocks: two periods, the change, the percent change and a total row.
+The spread is narrow. On every row p99 is within 0.05 ms of p50, and the slowest of 5000 calls takes 0.53 ms. The p50 for each contract is the same on both dialects, because the same nine steps run. B takes twice as long as A and C because it has the most plan blocks: two periods, the change, the percent change and a total row.
 
-Past p99, a few calls take much longer, and 5 went over 10 ms. These come from the operating system pausing the process while other programs run, not from the compiler. The same calls with Python's garbage collector turned off spike in the same way, and the rows that get the slow calls change from run to run. On a quiet machine these spikes are rarer.
+On a busy machine a few calls can take longer than this, when the operating system pauses the process to run other programs. Such pauses do not come from the compiler: they happen with Python's garbage collector turned off too, and they hit different rows from run to run.
 
 ### The first call
 
@@ -264,11 +264,11 @@ The first call in a new process finds the plug-ins, imports their code and reads
 
 | Stage | min | p50 | p90 | p95 | p99 | max |
 |---|---|---|---|---|---|---|
-| `import contract_sql` | 24.1 | 24.4 | 25.4 | 26.1 | 35.7 | 35.7 |
-| First call | 5.69 | 5.80 | 6.05 | 6.61 | 13.0 | 13.0 |
-| Second call | 0.41 | 0.42 | 0.43 | 0.44 | 0.46 | 0.46 |
+| `import contract_sql` | 24.0 | 24.3 | 24.7 | 25.0 | 27.7 | 27.7 |
+| First call | 5.67 | 5.80 | 5.97 | 6.16 | 14.5 | 14.5 |
+| Second call | 0.41 | 0.42 | 0.44 | 0.46 | 0.53 | 0.53 |
 
-The first call is under the budget up to p95. One of the 100 processes took 13.0 ms, and with 100 samples that one process is the p99. Most of the first call goes to reading files from disk, so it depends on the disk cache and on other programs.
+The first call is under the budget up to p95. One of the 100 processes took 14.5 ms, and with 100 samples that one process is the p99. Most of the first call goes to reading files from disk, so it depends on the disk cache and on other programs.
 
 Two choices keep the first call short. The registry lists the installed plug-ins with a single `entry_points()` call and picks each plug-in group out of that list, instead of scanning every installed package once per group. It reads each plug-in's package name from its `.dist-info` folder, because `ep.dist.name` would parse the package's METADATA file and import Python's `email` package.
 
@@ -280,16 +280,16 @@ Contract B on duckdb, in microseconds. The share is each step's part of the summ
 
 | Step | min | p50 | p90 | p95 | p99 | p99.9 | max | Share |
 |---|---|---|---|---|---|---|---|---|
-| read | 23.8 | 25.1 | 25.6 | 26.2 | 34.0 | 56.7 | 173.5 | 7% |
-| resolve | 14.4 | 15.2 | 15.5 | 15.8 | 20.9 | 42.4 | 68.2 | 4% |
-| check | 1.8 | 2.0 | 2.0 | 2.1 | 2.6 | 5.0 | 39.1 | 1% |
-| lower | 30.1 | 31.6 | 32.4 | 34.2 | 43.5 | 75.8 | 364.5 | 9% |
-| protect | 0.6 | 0.8 | 0.8 | 0.8 | 1.0 | 1.2 | 4.2 | 0% |
-| rewrite | 44.0 | 46.0 | 46.9 | 49.1 | 59.6 | 86.2 | 98.8 | 14% |
-| verify | 26.2 | 27.5 | 28.0 | 28.6 | 37.5 | 63.5 | 358.8 | 8% |
-| adapt | 155.0 | 160.7 | 165.5 | 175.8 | 194.0 | 334.0 | 727.6 | 48% |
-| spell | 28.4 | 29.7 | 30.4 | 32.2 | 41.5 | 62.9 | 217.3 | 9% |
-| Total p50 | | 339 | | | | | | |
+| read | 24.2 | 25.1 | 25.5 | 25.6 | 30.9 | 47.4 | 56.8 | 7% |
+| resolve | 14.5 | 15.0 | 15.3 | 15.4 | 19.0 | 33.7 | 49.8 | 4% |
+| check | 1.8 | 1.9 | 2.0 | 2.0 | 2.2 | 2.9 | 23.5 | 1% |
+| lower | 31.0 | 31.9 | 32.5 | 33.1 | 43.2 | 55.5 | 73.6 | 9% |
+| protect | 0.6 | 0.7 | 0.8 | 0.8 | 0.8 | 1.0 | 18.5 | 0% |
+| rewrite | 45.0 | 45.8 | 46.3 | 48.1 | 57.4 | 68.3 | 79.7 | 14% |
+| verify | 27.0 | 27.5 | 27.7 | 27.9 | 34.2 | 50.0 | 69.7 | 8% |
+| adapt | 158.0 | 160.2 | 163.8 | 170.3 | 186.3 | 203.1 | 208.3 | 47% |
+| spell | 28.8 | 29.6 | 30.0 | 30.4 | 38.9 | 56.0 | 80.8 | 9% |
+| Total p50 | | 338 | | | | | | |
 
 The adapt step takes almost half the time. It rewrites the plan for the database in one pass. Then it checks the result three times: every function and name against the database's profile, a gate for anything the database cannot print, and a second full run of the type checker. These checks are the reason the compiler never prints SQL that a database would answer differently. They could share one walk over the plan, but at a third of a millisecond per call that is not needed yet.
 
@@ -301,12 +301,12 @@ The benchmark adds 200 made-up metrics, `m0` to `m199`, to the model. Each test 
 
 | Made-up metrics per contract | min | p50 | p90 | p95 | p99 | max | Over 10 ms |
 |---|---|---|---|---|---|---|---|
-| 1 | 0.531 | 0.548 | 0.566 | 0.580 | 0.613 | 0.855 | 0 |
-| 10 | 0.857 | 0.890 | 1.150 | 2.059 | 4.270 | 8.834 | 0 |
-| 50 | 2.28 | 2.35 | 2.51 | 2.65 | 2.96 | 15.2 | 1 of 1000 |
-| 200 | 7.84 | 7.97 | 8.28 | 8.71 | 9.98 | 17.5 | 9 of 1000 |
+| 1 | 0.543 | 0.547 | 0.565 | 0.569 | 0.596 | 0.629 | 0 |
+| 10 | 0.877 | 0.884 | 0.914 | 0.937 | 1.049 | 1.113 | 0 |
+| 50 | 2.30 | 2.35 | 2.56 | 2.66 | 2.92 | 3.34 | 0 |
+| 200 | 7.78 | 7.97 | 8.14 | 8.42 | 9.69 | 9.94 | 0 |
 
-The time grows in a straight line, by about 40 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics p99 is just under the budget, and 9 of the 1000 calls went over it. That is the real limit, because p50 is already 8 ms. The single slow call at 50 metrics is an operating-system pause like those in the warm table. At that size, adapt takes 48% of the time and read takes 16%. Merging adapt's three checks into one walk is the change to make first if contracts get that large.
+The time grows in a straight line, by about 40 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics the slowest of 1000 calls takes 9.94 ms, just under the budget. That is the real limit, because p50 is already 8 ms. At that size, adapt takes 48% of the time and read takes 16%. Merging adapt's three checks into one walk is the change to make first if contracts get that large.
 
 ## How this was built
 
