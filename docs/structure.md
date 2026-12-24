@@ -88,18 +88,3 @@ walt/
     ├── demo.py             runs the sample contracts on DuckDB or Postgres and checks the answers
     └── bench.py            cold start, warm-call percentiles, time per step, stress test
 ```
-
-## Design rules
-
-- **Layers.** Each package may import only the layers below it, and `tests/architecture/test_boundaries.py` enforces this:
-  - `core` imports nothing else in the package;
-  - `catalog` and `measures` import `core`;
-  - `extensions` and `rewrites` import `core` and `catalog`;
-  - `dialects` imports `core`;
-  - `steps` imports `core`, `catalog` and `dialects`;
-  - `compiler` wires everything together.
-- **Plug-ins.** There are seven kinds: extensions, dialects, strategies, measure kinds, rewrite rules, catalog adapters and steps. The built-in ones register through the same entry points a third-party package would use.
-- **Dialect boundary.** Adding a database means a TOML profile plus printer overrides. The code that understands contracts does not change.
-- **Extension boundary.** Adding a contract key means adding a folder. The core and the other extensions do not change.
-- **Failure.** Every refusal is a named error. A plan that fails a check is a compiler bug, and no SQL is written.
-- **Determinism.** The expected SQL files are compared byte for byte. The output was the same across 100 processes, each with a different hash seed.
