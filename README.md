@@ -235,7 +235,6 @@ Each call is timed with `time.perf_counter_ns()` just before and just after it, 
 |---|---|---|
 | Warm calls | 200 warm-up calls, not counted, then the timed calls | 5000 per row, 30,000 in all |
 | The first call | A new Python process each time: import, first call, second call | 100 processes: process 1 apart, 99 in the percentiles |
-| Where the time goes | Contract B on duckdb, with each of the nine steps timed inside every call | 5000 per step |
 | Stress test | 200 warm-up calls, then the timed calls, for each size | 1000 per size |
 | `test_speed.py` | 1 warm-up call, then the timed calls, and it checks the median | 50 per case, 9 cases |
 
@@ -253,10 +252,6 @@ These are all calls after the first, in milliseconds. None of the 30,000 calls w
 | B | postgres | 0.344 | 0.357 | 0.376 | 0.388 | 0.417 | 0.528 | 0.552 |
 | C | duckdb | 0.162 | 0.168 | 0.172 | 0.179 | 0.196 | 0.216 | 0.229 |
 | C | postgres | 0.166 | 0.169 | 0.172 | 0.179 | 0.195 | 0.214 | 0.223 |
-
-The spread is narrow. On every row p99 is within 0.06 ms of p50, and the slowest of 5000 calls takes 0.58 ms. The p50 for each contract is the same on both dialects, because the same nine steps run. B takes twice as long as A and C because it has the most plan blocks: two periods, the change, the percent change and a total row.
-
-On a busy machine a few calls can take longer than this, when the operating system pauses the process to run other programs. Such pauses do not come from the compiler: they happen with Python's garbage collector turned off too, and they hit different rows from run to run.
 
 ### The first call
 
@@ -278,31 +273,6 @@ Process 1 is the first of the run, and it usually reads the files from disk:
 | First call | 10.1 |
 | Second call | 0.47 |
 
-With the files cached, the first call stays under 7.7 ms in all 99 processes. Process 1 took 10.1 ms, just over the budget, because it read the plug-ins' code, their TOML files and the `.dist-info` folders from disk. The operating system then keeps those files in memory for the processes after it. A real service meets this case once, after a reboot, a deploy or a code change.
-
-Two choices keep the first call short. The registry lists the installed plug-ins with a single `entry_points()` call and picks each plug-in group out of that list, instead of scanning every installed package once per group. It reads each plug-in's package name from its `.dist-info` folder, because `ep.dist.name` would parse the package's METADATA file and import Python's `email` package.
-
-A service pays this setup once, when the process starts. To keep the first request inside the budget too, call `generate_sql` once during start-up.
-
-### Where the time goes
-
-Contract B on duckdb, in microseconds. The share is each step's part of the summed p50s.
-
-| Step | min | p50 | p90 | p95 | p99 | p99.9 | max | Share |
-|---|---|---|---|---|---|---|---|---|
-| read | 24.0 | 24.8 | 25.2 | 25.3 | 30.6 | 48.8 | 61.6 | 7% |
-| resolve | 14.4 | 14.8 | 15.0 | 15.2 | 20.0 | 36.5 | 54.3 | 4% |
-| check | 1.8 | 1.9 | 2.0 | 2.0 | 2.5 | 6.9 | 24.8 | 1% |
-| lower | 30.6 | 31.3 | 31.9 | 33.3 | 41.9 | 53.2 | 58.6 | 9% |
-| protect | 0.6 | 0.8 | 0.8 | 0.8 | 0.9 | 1.1 | 19.4 | 0% |
-| rewrite | 45.0 | 45.8 | 46.2 | 47.2 | 57.0 | 69.0 | 81.5 | 14% |
-| verify | 27.4 | 27.9 | 28.2 | 28.3 | 35.1 | 53.4 | 66.7 | 8% |
-| adapt | 159.1 | 160.8 | 164.3 | 169.2 | 186.4 | 208.1 | 214.0 | 48% |
-| spell | 28.6 | 29.3 | 29.7 | 30.0 | 39.6 | 52.4 | 80.8 | 9% |
-| Total p50 | | 337 | | | | | | |
-
-The adapt step takes almost half the time. It rewrites the plan for the database in one pass. Then it checks the result three times: every function and name against the database's profile, a gate for anything the database cannot print, and a second full run of the type checker. These checks are the reason the compiler never prints SQL that a database would answer differently. They could share one walk over the plan, but at a third of a millisecond per call that is not needed yet.
-
 ### Stress test: made-up contracts with many metrics
 
 This test is not about the brief's contracts. A, B and C ask for one or two metrics each, and their times are in the tables above. This test answers a different question from the brief: what breaks if the vocabulary grows ten times.
@@ -316,7 +286,7 @@ The benchmark adds 200 made-up metrics, `m0` to `m199`, to the model. Each test 
 | 50 | 2.26 | 2.33 | 2.37 | 2.39 | 2.45 | 2.48 | 0 |
 | 200 | 7.71 | 7.91 | 8.03 | 8.09 | 9.62 | 9.87 | 0 |
 
-The time grows in a straight line, by about 37 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics the slowest of 1000 calls takes 9.87 ms, just under the budget. That is the real limit, because p50 is already 7.9 ms. The adapt step is the largest step, as the table above shows, so merging its three checks into one walk is the change to make first if contracts get that large.
+The time grows in a straight line, by about 37 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics the slowest of 1000 calls takes 9.87 ms, just under the budget. That is the real limit, because p50 is already 7.9 ms. The adapt step is the largest of the nine steps, so merging its three checks into one walk is the change to make first if contracts get that large.
 
 ## How this was built
 
