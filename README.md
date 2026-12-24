@@ -106,6 +106,28 @@ The assignment gives three contracts and their correct answers. The compiler get
 |---|---|
 | 420 | 710 |
 
+#### Output on DuckDB and Postgres
+
+`python scripts/demo.py --engine duckdb` and `--engine postgres` both print these rows for A. The demo checks them against the expected answer.
+
+```text
+  online_rev  total_revenue
+       420.0          710.0
+```
+
+<details><summary>SQL, the same for DuckDB and Postgres</summary>
+
+```sql
+SELECT
+  SUM("fact_sales"."revenue") FILTER (WHERE "fact_sales"."channel" = 'Online') AS "online_rev",
+  SUM("fact_sales"."revenue") AS "total_revenue"
+FROM "fact_sales"
+JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
+WHERE "dim_calendar"."fiscal_year" = 2026
+```
+
+</details>
+
 ### B. Revenue by region, 2025 against 2026
 
 "For each region, what was revenue in 2025 and 2026, how much did it change, and by what percent? Add a total row."
@@ -133,6 +155,70 @@ The assignment gives three contracts and their correct answers. The compiler get
 
 The total row's percent is 260 divided by 450, which is 57.8%. Adding up the three region percents would give 195%, which is wrong. The compiler works out the total row's percent from the total row's own numbers.
 
+#### Output on DuckDB and Postgres
+
+`python scripts/demo.py --engine duckdb` and `--engine postgres` both print these rows for B. The demo checks them against the expected answer.
+
+```text
+  region  total_revenue_2025  total_revenue_2026  total_revenue_delta  total_revenue_pct_change
+   North               100.0               250.0                150.0                     150.0
+   South               200.0               370.0                170.0                      85.0
+    West               150.0                90.0                -60.0                     -40.0
+   Total               450.0               710.0                260.0                      57.8
+```
+
+<details><summary>SQL for DuckDB</summary>
+
+```sql
+SELECT
+  CASE WHEN "_grp" = 1 THEN 'Total' ELSE "region" END AS "region",
+  "total_revenue_2025",
+  "total_revenue_2026",
+  "total_revenue_2026" - "total_revenue_2025" AS "total_revenue_delta",
+  (100.0 * ("total_revenue_2026" - "total_revenue_2025")) / NULLIF("total_revenue_2025", 0) AS "total_revenue_pct_change"
+FROM (
+  SELECT
+    GROUPING(CAST("dim_store"."region" AS VARCHAR)) AS "_grp",
+    CAST("dim_store"."region" AS VARCHAR) AS "region",
+    SUM("fact_sales"."revenue") FILTER (WHERE CAST("dim_calendar"."fiscal_year" AS VARCHAR) = '2025') AS "total_revenue_2025",
+    SUM("fact_sales"."revenue") FILTER (WHERE CAST("dim_calendar"."fiscal_year" AS VARCHAR) = '2026') AS "total_revenue_2026"
+  FROM "fact_sales"
+  LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
+  JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
+  WHERE CAST("dim_calendar"."fiscal_year" AS VARCHAR) IN ('2025', '2026')
+  GROUP BY GROUPING SETS ((CAST("dim_store"."region" AS VARCHAR)), ())
+) AS q
+ORDER BY q."_grp", q."region" NULLS LAST
+```
+
+</details>
+
+<details><summary>SQL for Postgres</summary>
+
+```sql
+SELECT
+  CASE WHEN "_grp" = 1 THEN 'Total' ELSE "region" END AS "region",
+  "total_revenue_2025",
+  "total_revenue_2026",
+  "total_revenue_2026" - "total_revenue_2025" AS "total_revenue_delta",
+  (100.0 * ("total_revenue_2026" - "total_revenue_2025")) / NULLIF("total_revenue_2025", 0) AS "total_revenue_pct_change"
+FROM (
+  SELECT
+    GROUPING(CAST("dim_store"."region" AS TEXT)) AS "_grp",
+    CAST("dim_store"."region" AS TEXT) AS "region",
+    SUM("fact_sales"."revenue") FILTER (WHERE CAST("dim_calendar"."fiscal_year" AS TEXT) = '2025') AS "total_revenue_2025",
+    SUM("fact_sales"."revenue") FILTER (WHERE CAST("dim_calendar"."fiscal_year" AS TEXT) = '2026') AS "total_revenue_2026"
+  FROM "fact_sales"
+  LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
+  JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
+  WHERE CAST("dim_calendar"."fiscal_year" AS TEXT) IN ('2025', '2026')
+  GROUP BY GROUPING SETS ((CAST("dim_store"."region" AS TEXT)), ())
+) AS q
+ORDER BY q."_grp", q."region" NULLS LAST
+```
+
+</details>
+
 ### C. Orders by region
 
 "How many orders did each region have? Add a total row."
@@ -153,6 +239,58 @@ The total row's percent is 260 divided by 450, which is 57.8%. Adding up the thr
 | Total | 8 |
 
 The regions add up to 9, but the total is 8. That is correct. Order O-203 bought from a North store and a South store, so it counts once in each region. In the total it is still one order. The compiler counts the total by counting distinct orders again over all rows, not by adding up the region rows.
+
+#### Output on DuckDB and Postgres
+
+`python scripts/demo.py --engine duckdb` and `--engine postgres` both print these rows for C. The demo checks them against the expected answer.
+
+```text
+  region  order_count
+   North            4
+   South            3
+    West            2
+   Total            8
+```
+
+<details><summary>SQL for DuckDB</summary>
+
+```sql
+SELECT
+  CASE WHEN "_grp" = 1 THEN 'Total' ELSE "region" END AS "region",
+  "order_count"
+FROM (
+  SELECT
+    GROUPING(CAST("dim_store"."region" AS VARCHAR)) AS "_grp",
+    CAST("dim_store"."region" AS VARCHAR) AS "region",
+    COUNT(DISTINCT "fact_sales"."order_id") AS "order_count"
+  FROM "fact_sales"
+  LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
+  GROUP BY GROUPING SETS ((CAST("dim_store"."region" AS VARCHAR)), ())
+) AS q
+ORDER BY q."_grp", q."region" NULLS LAST
+```
+
+</details>
+
+<details><summary>SQL for Postgres</summary>
+
+```sql
+SELECT
+  CASE WHEN "_grp" = 1 THEN 'Total' ELSE "region" END AS "region",
+  "order_count"
+FROM (
+  SELECT
+    GROUPING(CAST("dim_store"."region" AS TEXT)) AS "_grp",
+    CAST("dim_store"."region" AS TEXT) AS "region",
+    COUNT(DISTINCT "fact_sales"."order_id") AS "order_count"
+  FROM "fact_sales"
+  LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
+  GROUP BY GROUPING SETS ((CAST("dim_store"."region" AS TEXT)), ())
+) AS q
+ORDER BY q."_grp", q."region" NULLS LAST
+```
+
+</details>
 
 ## How it works
 
