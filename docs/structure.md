@@ -104,14 +104,3 @@ walt/
 - **Failure.** Every refusal is a named error. A plan that fails a check is a compiler bug, and no SQL is written.
 - **Determinism.** The expected SQL files are compared byte for byte. The output was the same across 100 processes, each with a different hash seed.
 
-## Tooling and checks
-
-- One command each: `pip install -e ".[dev]"`, `pytest` and `python scripts/demo.py`.
-- `pytest` runs every test and pyright. 481 tests pass on DuckDB, and 601 with Postgres.
-- The git history uses short-lived branches merged with `--no-ff`, and each commit passes the tests on its own.
-
-## Known gaps
-
-- There is no CI workflow, so the tests run only locally.
-- There is no linter in the dev dependencies.
-- `compiler/registry.py`, at 258 lines, is the largest module.
