@@ -236,7 +236,7 @@ Each call is timed with `time.perf_counter_ns()` just before and just after it, 
 | Warm calls | 200 warm-up calls, not counted, then the timed calls | 5000 per row, 30,000 in all |
 | The first call | A new Python process each time: import, first call, second call | 100 processes |
 | Where the time goes | Contract B on duckdb, with each of the nine steps timed inside every call | 5000 per step |
-| Larger contracts | 200 warm-up calls, then the timed calls, for each size | 1000 per size |
+| Stress test | 200 warm-up calls, then the timed calls, for each size | 1000 per size |
 | `test_speed.py` | 1 warm-up call, then the timed calls, and it checks the median | 50 per case, 9 cases |
 
 With 100 samples, p99 and p99.9 are both the slowest sample. With 1000 samples, p99.9 is the slowest. The numbers below are from an Apple M2 with Python 3.13, with other programs running. The load average was 2.6.
@@ -293,18 +293,20 @@ Contract B on duckdb, in microseconds. The share is each step's part of the summ
 
 The adapt step takes almost half the time. It rewrites the plan for the database in one pass. Then it checks the result three times: every function and name against the database's profile, a gate for anything the database cannot print, and a second full run of the type checker. These checks are the reason the compiler never prints SQL that a database would answer differently. They could share one walk over the plan, but at a third of a millisecond per call that is not needed yet.
 
-### Larger contracts
+### Stress test: made-up contracts with many metrics
 
-The brief asks what breaks if the vocabulary grows ten times. To test that, the benchmark adds 200 metrics to the model. Each contract asks for n of them, each metric with its own filter, grouped by region, filtered to 2026, with a total row. Times are in milliseconds.
+This test is not about the brief's contracts. A, B and C ask for one or two metrics each, and their times are in the tables above. This test answers a different question from the brief: what breaks if the vocabulary grows ten times.
 
-| Metrics | min | p50 | p90 | p95 | p99 | max | Over 10 ms |
+The benchmark adds 200 made-up metrics, `m0` to `m199`, to the model. Each test contract asks for n of them, each metric with its own filter, grouped by region, filtered to 2026, with a total row. Times are in milliseconds.
+
+| Made-up metrics per contract | min | p50 | p90 | p95 | p99 | max | Over 10 ms |
 |---|---|---|---|---|---|---|---|
 | 1 | 0.531 | 0.548 | 0.566 | 0.580 | 0.613 | 0.855 | 0 |
 | 10 | 0.857 | 0.890 | 1.150 | 2.059 | 4.270 | 8.834 | 0 |
 | 50 | 2.28 | 2.35 | 2.51 | 2.65 | 2.96 | 15.2 | 1 of 1000 |
 | 200 | 7.84 | 7.97 | 8.28 | 8.71 | 9.98 | 17.5 | 9 of 1000 |
 
-The time grows in a straight line, by about 40 µs for each metric. A real question asks for a handful of metrics, so this leaves a wide margin. At 200 metrics p99 is just under the budget, and 9 of the 1000 calls went over it. That is the real limit, because p50 is already 8 ms. The single slow call at 50 metrics is an operating-system pause like those in the warm table. At that size, adapt takes 48% of the time and read takes 16%. Merging adapt's three checks into one walk is the change to make first if contracts get that large.
+The time grows in a straight line, by about 40 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics p99 is just under the budget, and 9 of the 1000 calls went over it. That is the real limit, because p50 is already 8 ms. The single slow call at 50 metrics is an operating-system pause like those in the warm table. At that size, adapt takes 48% of the time and read takes 16%. Merging adapt's three checks into one walk is the change to make first if contracts get that large.
 
 ## How this was built
 
