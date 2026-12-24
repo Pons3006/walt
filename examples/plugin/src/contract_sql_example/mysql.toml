@@ -1,0 +1,26 @@
+# MySQL: only what differs from ansi. Ask for a version with "mysql@8.0".
+name = "mysql"
+inherits = "ansi"
+min_version = "5.7"
+
+[capabilities]
+# MySQL has none of the three: WITH ROLLUP is not GROUPING SETS, and there is no
+# FILTER clause or NULLS LAST. Every plan uses the plain forms.
+filter_clause = false
+grouping_sets = false
+nulls_ordering = false
+
+[semantics]
+identifier_case = "preserve"  # table names are case sensitive on Linux
+integer_division = "real"     # MySQL's / returns a decimal; DIV truncates
+max_identifier_length = 64
+
+[types]
+text = "CHAR"
+real = "DOUBLE"
+
+[functions]
+date_trunc_month = "CAST(DATE_FORMAT({0}, '%Y-%m-01') AS DATE)"
+
+[spelling]
+quote = "`"

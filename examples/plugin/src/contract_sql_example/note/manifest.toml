@@ -1,0 +1,16 @@
+api = 1
+extension = "note"
+version = "0.1.0"
+socket = "lowering"
+after = ["metrics"]  # the note column comes after the metric columns
+lowers_to = ["compute"]
+
+[form]
+field = "note"
+schema = { type = "string", minLength = 1 }
+
+[options]
+column = "note"  # the output column's name
+
+[checks]
+CONTRACT_INVALID = "a note that is not a non-empty string"
