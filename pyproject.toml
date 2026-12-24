@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "contract-sql"
+version = "1.0.0"
+description = "Compile a query contract into deterministic SQL for DuckDB, Postgres and other dialects"
+requires-python = ">=3.11"
+dependencies = []  # the compiler uses only the standard library
+
+[project.optional-dependencies]
+dev = ["duckdb>=1.1", "pytest>=8", "psycopg2-binary>=2.9"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"contract_sql.extensions" = ["*/manifest.toml"]
+"contract_sql.dialects" = ["profiles/*.toml"]
+"contract_sql" = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
