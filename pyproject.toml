@@ -20,6 +20,13 @@ where = ["src"]
 "contract_sql.dialects" = ["profiles/*.toml"]
 "contract_sql" = ["py.typed"]
 
+[project.entry-points."contract_sql.measure_kinds"]
+additive = "contract_sql.measures.kinds:ADDITIVE"
+distinct_count = "contract_sql.measures.kinds:DISTINCT_COUNT"
+
+[project.entry-points."contract_sql.catalog_adapters"]
+json = "contract_sql.catalog.json_model:load"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
