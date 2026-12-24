@@ -11,7 +11,7 @@ Kinds of plug-in, and the entry-point group an installed package uses for each:
     RewriteRule      contract_sql.rewrite_rules     a cheaper plan with the same answer
 
 A plug-in package declares the API it was built for as a dependency range, for example
-contract-sql>=1,<2. A manifest on disk states it as `api = 1`.
+walt>=1,<2. A manifest on disk states it as `api = 1`.
 """
 
 from .catalog import Catalog, Dimension, Edge, Metric

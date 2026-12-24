@@ -17,7 +17,7 @@ C = CASE["C"].contract
 PLUGIN = ROOT / "examples" / "plugin"
 
 try:
-    distribution("contract-sql-example-plugin")
+    distribution("walt-example-plugin")
     EXAMPLE_PLUGIN = True
 except PackageNotFoundError:
     EXAMPLE_PLUGIN = False
@@ -38,7 +38,7 @@ def test_discover_finds_installed_plugins():
 @needs_example_plugin
 def test_standard_and_allow_lists_ignore_other_packages():
     assert "mysql" not in Registry.standard().dialects
-    only = Registry.discover(allow={"contract_sql_example_plugin", "contract-sql"})  # names are normalized
+    only = Registry.discover(allow={"walt_example_plugin", "walt"})  # names are normalized
     assert "mysql" in only.dialects
     assert Registry.discover(allow=set()).extensions == ()
 

@@ -41,7 +41,7 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-The compiler itself needs only Python's standard library. The `dev` extra installs DuckDB, which runs the queries in the demo and the tests, plus pytest, the Postgres driver and pyright. `pytest` runs pyright too, so a type error fails the tests.
+This installs the package `walt`, which you import as `contract_sql`. The compiler itself needs only Python's standard library. The `dev` extra installs DuckDB, which runs the queries in the demo and the tests, plus pytest, the Postgres driver and pyright. `pytest` runs pyright too, so a type error fails the tests.
 
 ## Quick start
 

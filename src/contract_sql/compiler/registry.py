@@ -26,7 +26,7 @@ from ..extensions import load_extension, load_folder
 from ..extensions.base import SOCKETS
 from ..steps import STEPS
 
-DISTRIBUTION = "contract-sql"
+DISTRIBUTION = "walt"
 # Registry argument -> entry-point group. Plug-in packages declare entries in these groups.
 GROUPS = {
     "extensions": "contract_sql.extensions",  # names a package that holds manifest.toml and extension.py
