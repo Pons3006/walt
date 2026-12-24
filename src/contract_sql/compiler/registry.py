@@ -81,8 +81,9 @@ class Registry:
         allowed = None if allow is None else {_normal(a) for a in allow}
         parts: dict[str, Any] = {kind: [] for kind in LISTS}
         adapters = {}
+        installed = entry_points()  # one scan of the installed packages, not one per group
         for kind, group in GROUPS.items():
-            for ep in sorted(entry_points(group=group), key=lambda ep: (ep.name, _distribution(ep))):
+            for ep in sorted(installed.select(group=group), key=lambda ep: (ep.name, _distribution(ep))):
                 source = _distribution(ep)
                 if allowed is not None and source not in allowed:
                     continue
