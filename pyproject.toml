@@ -20,6 +20,14 @@ where = ["src"]
 "contract_sql.dialects" = ["profiles/*.toml"]
 "contract_sql" = ["py.typed"]
 
+# The built-in plug-ins register the same way a third-party package would.
+[project.entry-points."contract_sql.extensions"]
+compare = "contract_sql.extensions.compare"
+filters = "contract_sql.extensions.filters"
+group_by = "contract_sql.extensions.group_by"
+metrics = "contract_sql.extensions.metrics"
+totals = "contract_sql.extensions.totals"
+
 [project.entry-points."contract_sql.dialects"]
 ansi = "contract_sql.dialects.base:ANSI"
 duckdb = "contract_sql.dialects.base:DUCKDB"

@@ -1,0 +1,19 @@
+api = 1
+extension = "totals"
+version = "1.0.0"
+socket = "lowering"
+after = ["group_by", "metrics", "compare"]
+needs = []  # GROUPING SETS preferred, UNION ALL fallback
+lowers_to = ["aggregate", "sort", "compute"]
+
+[form]
+field = "totals"
+schema = { enum = ["grand"] }
+
+[options]
+label = "Total"    # shown in the first group column of the total row
+position = "last"  # "first" or "last"
+
+[checks]
+CONTRACT_INVALID = "a grand total without a group_by"
+FEATURE_UNSUPPORTED = "a totals mode other than grand, or a measure kind with no total rule"

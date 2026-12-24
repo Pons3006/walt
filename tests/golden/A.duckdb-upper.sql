@@ -1,0 +1,11 @@
+SELECT
+  "online_rev",
+  "total_revenue"
+FROM (
+  SELECT
+    SUM("FACT_SALES"."REVENUE") FILTER (WHERE "FACT_SALES"."CHANNEL" = 'Online') AS "online_rev",
+    SUM("FACT_SALES"."REVENUE") AS "total_revenue"
+  FROM "FACT_SALES"
+  LEFT JOIN "DIM_CALENDAR" ON "FACT_SALES"."ORDER_DATE" = "DIM_CALENDAR"."DATE"
+  WHERE "DIM_CALENDAR"."FISCAL_YEAR" = 2026
+) AS q

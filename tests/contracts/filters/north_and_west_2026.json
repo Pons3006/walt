@@ -1,0 +1,7 @@
+{
+  "metrics": [ { "name": "total_revenue" } ],
+  "filters": [
+    { "field": "region", "op": "in", "value": [ "North", "West" ] },
+    { "field": "fiscal_year", "op": ">=", "value": 2026, "model": "dim_calendar" }
+  ]
+}

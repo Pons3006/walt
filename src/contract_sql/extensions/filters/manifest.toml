@@ -1,0 +1,21 @@
+api = 1
+extension = "filters"
+version = "1.0.0"
+socket = "lowering"
+after = []
+needs = []
+lowers_to = ["join", "filter"]
+
+[form]
+field = "filters"
+schema = { type = "array", items = { "$ref" = "#/defs/filter" } }
+
+# Shared with per-metric filters in the metrics extension.
+[form.defs]
+scalar = { type = ["string", "number", "boolean"] }
+filter = { type = "object", required = ["field", "op", "value"], additionalProperties = false, properties = { field = { type = "string" }, op = { enum = ["=", "!=", "<", "<=", ">", ">=", "in"] }, value = { type = ["string", "number", "boolean", "array"], items = { "$ref" = "#/defs/scalar" } }, model = { type = "string", description = "the dataset that holds the field, checked against the catalog" } } }
+
+[checks]
+CONTRACT_INVALID = "'in' without a non-empty list, a list with any other operator, or a model that does not hold the field"
+DIMENSION_UNKNOWN = "a dimension the catalog does not declare"
+FEATURE_UNSUPPORTED = "an unknown operator or key"
