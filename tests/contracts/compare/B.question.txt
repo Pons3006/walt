@@ -1,0 +1,1 @@
+For each region, what was revenue in 2025 and 2026, how much did it change, and by what percent? Add a total row.
