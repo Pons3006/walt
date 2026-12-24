@@ -338,7 +338,7 @@ Each folder holds two files:
 - `manifest.toml` says which contract key the extension reads, what a valid value looks like, when it runs, and which errors it can raise;
 - `extension.py` reads that key and adds its part to the plan.
 
-The core of the compiler doesn't know what "compare" or "totals" mean. It runs the extensions in order and joins their parts into one plan. A new kind of question is a new folder, and the core and the other extensions stay the same. `extensions/planned/` lists likely future extensions, such as `having` and a monthly trend. They are notes only, and nothing loads them.
+The core of the compiler doesn't know what "compare" or "totals" mean. It runs the extensions in order and joins their parts into one plan. A new kind of question is a new folder, and the core and the other extensions stay the same. [Adding a feature](#adding-a-feature) shows how `having` and a monthly trend would fit.
 
 ### Databases
 
@@ -354,6 +354,48 @@ When a database lacks a feature, the adapt step uses a plainer form that gives t
 | Division keeps decimals | `a / b` | `CAST(a AS DOUBLE PRECISION) / b` |
 
 If no form fits, the compiler refuses with `DIALECT_UNSUPPORTED`. It never prints SQL that the database would reject or answer differently.
+
+## Adding a feature
+
+A new contract key is a new extension folder. Nothing that exists changes:
+
+1. Make a folder in `src/contract_sql/extensions/` with a `manifest.toml` and an `extension.py`, like `totals/`.
+2. In the manifest, name the key, its JSON schema, the extensions it runs after, and the errors it raises.
+3. In `extension.py`, write `read` to turn the value into a spec, `check` for rules that span keys, and `lower` to add blocks to the plan.
+4. Register the folder under `contract_sql.extensions` in `pyproject.toml`.
+5. Add a sample contract with its expected rows to `tests/contracts/`. The tests then run it on every database.
+
+The brief names two features. Neither needs a change to the core, the dialects or the other extensions.
+
+### `having`
+
+"Which regions made more than 300 in revenue?" The condition applies after the sums, not to the raw rows.
+
+```json
+"having": [ { "metric": "total_revenue", "op": ">", "value": 300 } ]
+```
+
+The extension would add a `Filter` block above the `Aggregate`, on the metric's output column. The printer would write it as a `WHERE` on the outer query, which every database accepts. It would refuse with `METRIC_UNKNOWN` when the metric is not one of the contract's metrics. Two combinations need a decision first. With `totals`, the condition must not drop the total row. With `compare`, the contract has to say which period the condition applies to.
+
+### A monthly trend
+
+"Revenue per month in 2026."
+
+```json
+"time_grain": { "field": "date", "grain": "month" }
+```
+
+The extension would add a group column made with the function `date_trunc_month`, and sort the rows by month, oldest first. The function list and the DuckDB and Postgres profiles already hold `date_trunc_month`, so the dialect layer needs nothing new. It would refuse with `DIMENSION_UNKNOWN` when the field is not a date, and with `DIALECT_UNSUPPORTED` when a database has no spelling for the grain. Each further grain, such as week or quarter, is one more entry in the function list and the profiles. Months with no sales need a decision before building: show them as 0, or leave them out.
+
+### Other likely features
+
+| Feature | Question | What it needs |
+|---|---|---|
+| Order and limit | "The top 5 stores by revenue." | The existing `Sort` block, plus a new `Limit` block. `LIMIT` against `FETCH FIRST` goes in the dialect profiles. Ties at the cut need a second sort key, so the output stays the same on every run. |
+| Derived metrics | "Average order value." | A `Compute` block that divides the totals, never an average of per-row ratios. The formula may belong in the semantic model instead of the contract. |
+| Share of total | "What percent of revenue came from each region?" | A new window block, `SUM(x) OVER ()`. A database without windows can join to a one-row total, as a fallback in the dialect layer. |
+| Rank | "Rank stores by revenue within each region." | The same window block, with `RANK()` or `DENSE_RANK()`, chosen by the contract. |
+| Rolling windows | "Revenue over the last three months." | The window block over the monthly trend's month column. Missing months need filling first, or a three-row window covers more than three months. |
 
 ## Speed
 
