@@ -10,5 +10,5 @@ form_schema.py validates form fields against the schemas in extension manifests.
 
 # The version of the plug-in contract. A manifest states the version it was written for,
 # and the registry refuses any other. Installed plug-in packages state it as a dependency
-# range on contract-sql instead, so the installer enforces it.
+# range on walt instead, so the installer enforces it.
 PLUGIN_API = 1

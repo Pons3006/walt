@@ -1,16 +1,16 @@
-# A third-party plug-in package for contract-sql: one extension and one dialect.
-# Install it next to contract-sql and Registry.discover() finds both.
+# A third-party plug-in package for walt: one extension and one dialect.
+# Install it next to walt and Registry.discover() finds both.
 
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "contract-sql-example-plugin"
+name = "walt-example-plugin"
 version = "0.1.0"
-description = "Example contract-sql plug-ins: a note column and a MySQL dialect"
+description = "Example walt plug-ins: a note column and a MySQL dialect"
 requires-python = ">=3.11"
-dependencies = ["contract-sql>=1,<2"]  # the plug-in API this package was built for
+dependencies = ["walt>=1,<2"]  # the plug-in API this package was built for
 
 [tool.setuptools.packages.find]
 where = ["src"]
