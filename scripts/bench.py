@@ -39,7 +39,7 @@ print((t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3)
 
 
 def timed(call, runs):
-    """Milliseconds per call, sorted. The garbage collector stays on, as it is in real use."""
+    """Milliseconds per call. The garbage collector stays on, as it is in real use."""
     for _ in range(min(runs, 200)):  # warm up
         call()
     times = []
@@ -47,35 +47,44 @@ def timed(call, runs):
         start = time.perf_counter_ns()
         call()
         times.append((time.perf_counter_ns() - start) / 1e6)
-    return sorted(times)
+    return times
 
 
-def pct(times, p):
-    return times[min(len(times) - 1, int(len(times) * p))]
+# The standard latency summary: the fastest call, the percentiles, the slowest call.
+STATS = (("min", 0), ("p50", .5), ("p90", .9), ("p95", .95), ("p99", .99), ("p99.9", .999), ("max", 1))
+HEADER = "".join(f"{name:>8}" for name, _ in STATS)
 
 
-def cold_start():
-    print("Cold start, contract B on duckdb, median of 7 new processes")
+def summary(times):
+    """The STATS values of a list of times, nearest-rank percentiles."""
+    times = sorted(times)
+    return [times[min(len(times) - 1, int(len(times) * q))] for _, q in STATS]
+
+
+def row(times, digits):
+    return "".join(f"{x:8.{digits}f}" for x in summary(times))
+
+
+def cold_start(processes=100):
+    print(f"Cold start, contract B on duckdb, {processes} new processes, in ms")
     rows = []
-    for _ in range(7):
+    for _ in range(processes):
         out = subprocess.run([sys.executable, "-c", COLD, json.dumps(MODEL), json.dumps(BRIEF["B"])],
                              capture_output=True, text=True, check=True).stdout
         rows.append([float(x) for x in out.split()])
-    imp, first, second = (statistics.median(col) for col in zip(*rows))
-    print(f"  import contract_sql        {imp:8.2f} ms")
-    print(f"  first call                 {first:8.2f} ms   finds the plug-ins and reads their TOML files")
-    print(f"  second call                {second:8.2f} ms\n")
+    print(f"  {'stage':<22}{HEADER}")
+    for stage, col in zip(("import contract_sql", "first call", "second call"), zip(*rows)):
+        print(f"  {stage:<22}{row(col, 2)}")
+    print()
 
 
 def warm(runs):
     print(f"Warm calls, {runs} runs each, in ms. Budget {BUDGET_MS:g} ms.")
-    print(f"  {'contract':<9}{'dialect':<10}{'p50':>8}{'p90':>8}{'p99':>8}{'p99.9':>8}{'max':>8}{'over budget':>13}")
+    print(f"  {'contract':<9}{'dialect':<10}{HEADER}{'over budget':>13}")
     for name in "ABC":
         for dialect in ("duckdb", "postgres"):
             t = timed(lambda: generate_sql(MODEL, BRIEF[name], dialect), runs)
-            over = sum(x > BUDGET_MS for x in t)
-            print(f"  {name:<9}{dialect:<10}{pct(t, .5):8.3f}{pct(t, .9):8.3f}{pct(t, .99):8.3f}"
-                  f"{pct(t, .999):8.3f}{t[-1]:8.3f}{over:>13}")
+            print(f"  {name:<9}{dialect:<10}{row(t, 3)}{sum(x > BUDGET_MS for x in t):>13}")
     print()
 
 
@@ -95,12 +104,13 @@ def steps(runs):
     compiler.pipeline.steps = tuple(clock(s) for s in compiler.pipeline.steps)
     for _ in range(runs):
         compiler.compile(MODEL, BRIEF["B"], "duckdb")
-    medians = {name: statistics.median(t) for name, t in spent.items()}
-    total = sum(medians.values())
-    print(f"Steps, contract B on duckdb, median of {runs} runs")
-    for name, us in medians.items():
-        print(f"  {name:<9}{us:8.1f} µs  {us / total:6.1%}  {'#' * round(40 * us / total)}")
-    print(f"  {'total':<9}{total:8.1f} µs\n")
+    p50 = {name: statistics.median(t) for name, t in spent.items()}
+    total = sum(p50.values())
+    print(f"Steps, contract B on duckdb, {runs} runs, in µs. Share is of the summed p50s.")
+    print(f"  {'step':<9}{HEADER}{'share':>8}")
+    for name, t in spent.items():
+        print(f"  {name:<9}{row(t, 1)}{p50[name] / total:8.1%}")
+    print(f"  {'total p50':<9}{total:8.1f}\n")
 
 
 def big_model(metrics):
@@ -111,9 +121,10 @@ def big_model(metrics):
     return model
 
 
-def scaling(runs):
-    print("Scaling: n metrics, each with its own filter, by region, with a total row, on duckdb")
-    print(f"  {'metrics':>8}{'p50 ms':>10}{'p99 ms':>10}{'µs per metric':>16}")
+def scaling(runs=1000):
+    print(f"Scaling: n metrics, each with its own filter, by region, with a total row, on duckdb, "
+          f"{runs} runs each, in ms")
+    print(f"  {'metrics':>8}{HEADER}{'over budget':>13}")
     model = big_model(200)
     for n in (1, 10, 50, 200):
         contract = {
@@ -123,8 +134,8 @@ def scaling(runs):
             "filters": [{"field": "fiscal_year", "op": "=", "value": 2026}],
             "totals": "grand",
         }
-        t = timed(lambda: generate_sql(model, contract, "duckdb"), max(20, runs // n))
-        print(f"  {n:>8}{pct(t, .5):10.3f}{pct(t, .99):10.3f}{pct(t, .5) * 1e3 / n:16.1f}")
+        t = timed(lambda: generate_sql(model, contract, "duckdb"), runs)
+        print(f"  {n:>8}{row(t, 3)}{sum(x > BUDGET_MS for x in t):>13}")
     print()
 
 
@@ -134,7 +145,7 @@ def main():
     cold_start()
     warm(runs)
     steps(runs)
-    scaling(runs)
+    scaling()
 
 
 if __name__ == "__main__":
