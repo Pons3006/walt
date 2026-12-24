@@ -66,15 +66,22 @@ def row(times, digits):
 
 
 def cold_start(processes=100):
+    """The first process of a run usually reads the package's files from disk. The others find
+    them in the operating system's file cache. The two cases are reported apart."""
     print(f"Cold start, contract B on duckdb, {processes} new processes, in ms")
     rows = []
     for _ in range(processes):
         out = subprocess.run([sys.executable, "-c", COLD, json.dumps(MODEL), json.dumps(BRIEF["B"])],
                              capture_output=True, text=True, check=True).stdout
         rows.append([float(x) for x in out.split()])
+    stages = ("import contract_sql", "first call", "second call")
+    print(f"  Processes 2 to {processes}, files in the file cache")
     print(f"  {'stage':<22}{HEADER}")
-    for stage, col in zip(("import contract_sql", "first call", "second call"), zip(*rows)):
+    for stage, col in zip(stages, zip(*rows[1:])):
         print(f"  {stage:<22}{row(col, 2)}")
+    print("  Process 1, the first of the run, files usually read from disk")
+    for stage, x in zip(stages, rows[0]):
+        print(f"  {stage:<22}{x:8.2f}")
     print()
 
 
