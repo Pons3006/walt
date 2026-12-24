@@ -220,75 +220,89 @@ If no form fits, the compiler refuses with `DIALECT_UNSUPPORTED`. It never print
 
 ## Speed
 
-The brief sets a budget of 10 ms from contract in to SQL string out. A typical call takes 0.17 to 0.36 ms, about 30 times under the budget. Every call is timed with `time.perf_counter_ns`, with the garbage collector on, as it is in real use. To measure on your machine:
+The brief sets a budget of 10 ms from contract in to SQL string out. A typical call takes 0.17 to 0.36 ms, about 30 times under the budget. To measure on your machine:
 
 ```bash
-python scripts/bench.py          # 5000 runs per contract; pass a number for more or fewer
+python scripts/bench.py          # 5000 timed calls per row; pass a number for more or fewer
 pytest tests/unit/test_speed.py  # fails if a median call takes 10 ms or more
 ```
 
-The numbers below are from an Apple M2 with Python 3.13, with other programs running. The load average was 3.1.
+### How it is measured
+
+Each call is timed with `time.perf_counter_ns()` just before and just after it, with the garbage collector on, as it is in real use. Each table gives the fastest call, the p50, p90, p95, p99 and p99.9, and the slowest call. A percentile is read off the sorted samples. For example, with 5000 samples p99.9 is the 5th-slowest call. The mean is left out because a few slow calls move it.
+
+| Table | What runs | Timed samples |
+|---|---|---|
+| Warm calls | 200 warm-up calls, not counted, then the timed calls | 5000 per row, 30,000 in all |
+| The first call | A new Python process each time: import, first call, second call | 100 processes |
+| Where the time goes | Contract B on duckdb, with each of the nine steps timed inside every call | 5000 per step |
+| Larger contracts | 200 warm-up calls, then the timed calls, for each size | 1000 per size |
+| `test_speed.py` | 1 warm-up call, then the timed calls, and it checks the median | 50 per case, 9 cases |
+
+With 100 samples, p99 and p99.9 are both the slowest sample. With 1000 samples, p99.9 is the slowest. The numbers below are from an Apple M2 with Python 3.13, with other programs running. The load average was 2.0.
 
 ### Warm calls
 
-These are all calls after the first, 5000 per row, in milliseconds. None of the 30,000 calls went over 10 ms.
+These are all calls after the first, in milliseconds. None of the 30,000 calls went over 10 ms.
 
-| Contract | Dialect | p50 | p90 | p99 | p99.9 | Slowest |
-|---|---|---|---|---|---|---|
-| A | duckdb | 0.173 | 0.183 | 0.221 | 0.235 | 0.451 |
-| A | postgres | 0.173 | 0.179 | 0.205 | 0.257 | 0.416 |
-| B | duckdb | 0.357 | 0.371 | 0.402 | 0.466 | 0.553 |
-| B | postgres | 0.359 | 0.391 | 0.643 | 2.553 | 4.850 |
-| C | duckdb | 0.168 | 0.176 | 0.207 | 0.358 | 0.547 |
-| C | postgres | 0.169 | 0.183 | 0.334 | 2.864 | 5.589 |
+| Contract | Dialect | min | p50 | p90 | p95 | p99 | p99.9 | max |
+|---|---|---|---|---|---|---|---|---|
+| A | duckdb | 0.167 | 0.173 | 0.177 | 0.184 | 0.198 | 0.225 | 0.315 |
+| A | postgres | 0.172 | 0.175 | 0.181 | 0.190 | 0.204 | 0.220 | 0.226 |
+| B | duckdb | 0.346 | 0.358 | 0.377 | 0.387 | 0.405 | 0.445 | 0.602 |
+| B | postgres | 0.349 | 0.360 | 0.376 | 0.385 | 0.408 | 0.438 | 0.570 |
+| C | duckdb | 0.163 | 0.170 | 0.180 | 0.186 | 0.204 | 0.291 | 0.456 |
+| C | postgres | 0.163 | 0.170 | 0.181 | 0.187 | 0.204 | 0.226 | 0.258 |
 
-The medians for each contract are the same on both dialects, because the same nine steps run. The slow calls of 2 to 6 ms on Postgres come from the operating system pausing the process while other programs run. On a quiet machine the slowest call stays under 1.2 ms on every row.
+The spread is narrow. On every row p99 is within 20% of p50, and the slowest of 5000 calls is under twice p50. The p50 for each contract is the same on both dialects, because the same nine steps run. B takes twice as long as A and C because it has the most plan blocks: two periods, the change, the percent change and a total row. Earlier runs on a busier machine had a few calls of 2 to 6 ms. Those came from the operating system pausing the process, and the row that got them changed from run to run.
 
 ### The first call
 
-The first call in a new process finds the plug-ins, imports their code and reads their TOML files. The compiler keeps the result, so later calls skip this setup. These figures are the median of 7 new processes:
+The first call in a new process finds the plug-ins, imports their code and reads their TOML files. The compiler keeps the result, so later calls skip this setup. Times are in milliseconds.
 
-| Stage | Time |
-|---|---|
-| `import contract_sql` | 25.9 ms |
-| First call | 9.1 ms |
-| Second call | 0.44 ms |
+| Stage | min | p50 | p90 | p95 | p99 | max |
+|---|---|---|---|---|---|---|
+| `import contract_sql` | 23.9 | 24.4 | 24.8 | 27.0 | 34.6 | 34.6 |
+| First call | 8.60 | 8.77 | 9.96 | 11.2 | 14.1 | 14.1 |
+| Second call | 0.42 | 0.43 | 0.45 | 0.46 | 0.48 | 0.48 |
 
-The first call used to take 14.2 ms, which was over the budget. A profile showed that the largest single cost was `ep.dist.name`. The registry asks each plug-in for the name of its package, and that property parses the package's METADATA file, which imports Python's `email` package. The registry now reads the name from the `.dist-info` folder instead, which saved about 5 ms. It falls back to `ep.dist.name` if a Python version lacks that.
+The first call is under the budget at p50 and p90, but over it in 5 to 10 of the 100 processes, because p95 is 11.2 ms. Most of its time goes to reading files from disk, so it depends on the disk cache and on other programs.
 
-A service pays this setup once, when the process starts. To keep the first request fast as well, call `generate_sql` once during start-up.
+It used to be worse. The first call took 14.2 ms at p50. A profile showed that the largest single cost was `ep.dist.name`. The registry asks each plug-in for the name of its package, and that property parses the package's METADATA file, which imports Python's `email` package. The registry now reads the name from the `.dist-info` folder instead, which saved about 5 ms. It falls back to `ep.dist.name` if a Python version lacks that.
+
+A service pays this setup once, when the process starts. To keep the first request inside the budget too, call `generate_sql` once during start-up.
 
 ### Where the time goes
 
-Contract B on duckdb, median of 5000 calls:
+Contract B on duckdb, in microseconds. The share is each step's part of the summed p50s.
 
-| Step | Time | Share |
-|---|---|---|
-| read | 25.0 µs | 7% |
-| resolve | 14.8 µs | 4% |
-| check | 2.0 µs | 1% |
-| lower | 31.3 µs | 9% |
-| protect | 0.8 µs | 0% |
-| rewrite | 45.7 µs | 14% |
-| verify | 27.2 µs | 8% |
-| adapt | 159.8 µs | 48% |
-| spell | 29.6 µs | 9% |
-| Total | 336 µs | |
+| Step | min | p50 | p90 | p95 | p99 | p99.9 | max | Share |
+|---|---|---|---|---|---|---|---|---|
+| read | 23.9 | 25.1 | 25.7 | 26.7 | 37.4 | 67.0 | 92.6 | 7% |
+| resolve | 14.3 | 15.0 | 15.3 | 15.5 | 20.6 | 45.5 | 56.4 | 4% |
+| check | 1.8 | 2.0 | 2.0 | 2.1 | 2.6 | 9.3 | 42.5 | 1% |
+| lower | 30.2 | 31.5 | 32.2 | 34.8 | 43.7 | 71.9 | 113.1 | 9% |
+| protect | 0.6 | 0.7 | 0.8 | 0.8 | 1.0 | 2.0 | 22.9 | 0% |
+| rewrite | 43.8 | 45.8 | 46.8 | 49.6 | 63.0 | 103.7 | 138.6 | 14% |
+| verify | 26.4 | 27.5 | 27.9 | 29.0 | 38.4 | 74.4 | 178.5 | 8% |
+| adapt | 154.6 | 160.0 | 166.9 | 176.7 | 194.2 | 231.9 | 492.5 | 48% |
+| spell | 28.5 | 29.6 | 30.1 | 31.9 | 41.5 | 76.0 | 139.0 | 9% |
+| Total p50 | | 337 | | | | | | |
 
 The adapt step takes almost half the time. It rewrites the plan for the database in one pass. Then it checks the result three times: every function and name against the database's profile, a gate for anything the database cannot print, and a second full run of the type checker. These checks are the reason the compiler never prints SQL that a database would answer differently. They could share one walk over the plan, but at a third of a millisecond per call that is not needed yet.
 
 ### Larger contracts
 
-The brief asks what breaks if the vocabulary grows ten times. To test that, the benchmark adds 200 metrics to the model. Each contract asks for n of them, each metric with its own filter, grouped by region, filtered to 2026, with a total row.
+The brief asks what breaks if the vocabulary grows ten times. To test that, the benchmark adds 200 metrics to the model. Each contract asks for n of them, each metric with its own filter, grouped by region, filtered to 2026, with a total row. Times are in milliseconds.
 
-| Metrics | p50 | p99 | Per metric |
-|---|---|---|---|
-| 1 | 0.55 ms | 0.62 ms | 546 µs |
-| 10 | 0.88 ms | 1.00 ms | 88 µs |
-| 50 | 2.36 ms | 2.96 ms | 47 µs |
-| 200 | 8.94 ms | 17.1 ms | 45 µs |
+| Metrics | min | p50 | p90 | p95 | p99 | max | Over 10 ms |
+|---|---|---|---|---|---|---|---|
+| 1 | 0.545 | 0.548 | 0.569 | 0.580 | 0.615 | 0.640 | 0 |
+| 10 | 0.870 | 0.886 | 0.923 | 0.937 | 0.997 | 1.068 | 0 |
+| 50 | 2.27 | 2.34 | 2.39 | 2.42 | 2.49 | 2.53 | 0 |
+| 200 | 7.76 | 7.95 | 8.17 | 8.47 | 9.93 | 23.1 | 7 of 1000 |
 
-The time grows in a straight line, by about 45 µs for each metric. A real question asks for a handful of metrics, so this leaves a wide margin. A contract with about 200 metrics reaches the budget, and the slowest of those calls already pass it. At 200 metrics, adapt takes 48% of the time and read takes 16%. Merging adapt's three checks into one walk is the change to make first if contracts get that large.
+The time grows in a straight line, by about 40 µs for each metric. A real question asks for a handful of metrics, so this leaves a wide margin. At 200 metrics p99 is just under the budget, and 7 of the 1000 calls went over it. At that size, adapt takes 48% of the time and read takes 16%. Merging adapt's three checks into one walk is the change to make first if contracts get that large.
 
 ## How this was built
 
