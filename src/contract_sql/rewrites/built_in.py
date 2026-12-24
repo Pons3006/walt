@@ -3,7 +3,7 @@ the verify step checks the plan again after them."""
 
 from dataclasses import replace
 
-from ..core.plan_language import And, AsReal, AsText, Cmp, Col, Filter, Join, transform
+from ..core.plan_language import Aggregate, And, AsReal, AsText, Cmp, Col, Compute, Filter, Join, Ref, transform
 from . import RewriteRule
 
 NULL_KEEPING = (AsText, AsReal)  # wrappers that are NULL exactly when the value inside is
@@ -50,4 +50,19 @@ class InnerJoinWhenFiltered(RewriteRule):
         return transform(plan, filter_)
 
 
+class SkipPlainOuterSelect(RewriteRule):
+    """Drops an outer SELECT that only repeats the inner query's columns, in order, with no
+    sorting and no total row. The printer then writes a single SELECT."""
+
+    name = "skip_plain_outer_select"
+
+    def apply(self, plan, query):
+        if not (isinstance(plan, Compute) and isinstance(plan.input, Aggregate)) or plan.input.grand_total:
+            return plan
+        a = plan.input
+        names = [alias for alias, _ in a.constants] + [alias for alias, _ in a.keys] + [m.alias for m in a.measures]
+        return a if tuple(plan.columns) == tuple((n, Ref(n)) for n in names) else plan
+
+
 INNER_JOIN_WHEN_FILTERED = InnerJoinWhenFiltered()
+SKIP_PLAIN_OUTER_SELECT = SkipPlainOuterSelect()

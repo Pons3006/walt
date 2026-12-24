@@ -1,11 +1,6 @@
 SELECT
-  "online_rev",
-  "total_revenue"
-FROM (
-  SELECT
-    SUM(CASE WHEN "fact_sales"."channel" = 'Online' THEN "fact_sales"."revenue" END) AS "online_rev",
-    SUM("fact_sales"."revenue") AS "total_revenue"
-  FROM "fact_sales"
-  JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
-  WHERE "dim_calendar"."fiscal_year" = 2026
-) AS q
+  SUM(CASE WHEN "fact_sales"."channel" = 'Online' THEN "fact_sales"."revenue" END) AS "online_rev",
+  SUM("fact_sales"."revenue") AS "total_revenue"
+FROM "fact_sales"
+JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
+WHERE "dim_calendar"."fiscal_year" = 2026

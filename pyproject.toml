@@ -39,6 +39,7 @@ distinct_count = "contract_sql.measures.kinds:DISTINCT_COUNT"
 
 [project.entry-points."contract_sql.rewrite_rules"]
 inner_join_when_filtered = "contract_sql.rewrites.built_in:INNER_JOIN_WHEN_FILTERED"
+skip_plain_outer_select = "contract_sql.rewrites.built_in:SKIP_PLAIN_OUTER_SELECT"
 
 [project.entry-points."contract_sql.catalog_adapters"]
 json = "contract_sql.catalog.json_model:load"
