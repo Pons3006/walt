@@ -7,7 +7,7 @@ from .lineage import stamp
 from .registry import Registry
 
 VERSION = "1.0.0"
-INPUTS = ("contract", "model", "dialect", "context")
+INPUTS = ("contract", "model", "dialect")
 
 
 @dataclass(frozen=True)
@@ -23,9 +23,9 @@ class Compiler:
         self.registry = registry if registry is not None else Registry.standard()
         self.pipeline = Pipeline([make(self.registry) for make in self.registry.steps], inputs=INPUTS)
 
-    def compile(self, semantic_model, contract, dialect, context=None):
-        """`context` describes who is asking, for policies. The answer never depends on anything else."""
-        state = self.pipeline.run(contract=contract, model=semantic_model, dialect=dialect, context=context)
+    def compile(self, semantic_model, contract, dialect):
+        """The answer depends on these three arguments and nothing else."""
+        state = self.pipeline.run(contract=contract, model=semantic_model, dialect=dialect)
         lineage = stamp(VERSION, state["target"], state["used"], contract, semantic_model, self.registry.model_format,
-                        [name for name, _ in state["protections"]], state["rewrites"], state["strategies"])
+                        state["rewrites"], state["strategies"])
         return CompileResult(state["sql"], state["verified"], state["physical"], lineage)

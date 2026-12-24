@@ -1,9 +1,7 @@
 """The target of the lower step. Extensions add predicates, keys, measures and output
 columns here; build() assembles them into blocks. The builder knows no extension names."""
 
-from dataclasses import replace
-
-from .blocks import Aggregate, And, Col, Compute, Filter, Join, Scan, Sort, conjoin, walk
+from .blocks import Aggregate, And, Col, Compute, Filter, Join, Scan, Sort, walk
 from ..diagnostics import CompilerBug, InvalidContract
 
 
@@ -61,30 +59,3 @@ class PlanBuilder:
                     raise InvalidContract(f"duplicate output name '{alias}'", path, "use 'as' to rename a metric")
                 seen.add(alias)
 
-
-def fact_table(plan):
-    """The table the plan scans."""
-    while not isinstance(plan, Scan):
-        plan = plan.input
-    return plan.table
-
-
-def restrict(plan, condition, edges):
-    """The same plan with `condition` added to its WHERE, and any joins it needs."""
-    if isinstance(plan, (Compute, Sort)):
-        return replace(plan, input=restrict(plan.input, condition, edges))
-    if not isinstance(plan, Aggregate):
-        raise CompilerBug(f"cannot restrict a {type(plan).__name__}")
-    source, where = plan.input, None
-    if isinstance(source, Filter):
-        source, where = source.input, source.condition
-    joined, node = set(), source
-    while isinstance(node, Join):
-        joined.add(node.table)
-        node = node.input
-    for edge in edges:
-        if edge.table not in joined:
-            source = Join(source, edge.table, Col(edge.from_table, edge.from_column), Col(edge.table, edge.to_column),
-                          edge.cardinality)
-            joined.add(edge.table)
-    return replace(plan, input=Filter(source, conjoin(where, condition)))

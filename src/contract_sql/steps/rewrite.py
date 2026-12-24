@@ -5,7 +5,7 @@ from ..core.pass_runner import Step
 
 def step(registry):
     def run(state):
-        plan, applied = state["protected"], []
+        plan, applied = state["plan"], []
         for rule in registry.rewrite_rules:
             rewritten = rule.apply(plan, state["query"])
             if rewritten != plan:
@@ -13,4 +13,4 @@ def step(registry):
             plan = rewritten
         return {"rewritten": plan, "rewrites": tuple(applied)}
 
-    return Step("rewrite", ("protected", "query"), ("rewritten", "rewrites"), run)
+    return Step("rewrite", ("plan", "query"), ("rewritten", "rewrites"), run)
