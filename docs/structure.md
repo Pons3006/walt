@@ -104,3 +104,20 @@ walt/
 - **Failure.** Every refusal is a named error. A plan that fails a check is a compiler bug, and no SQL is written.
 - **Determinism.** The expected SQL files are compared byte for byte. The output was the same across 100 processes, each with a different hash seed.
 
+
+## Design decisions and trade-offs
+
+| Decision | Why | What it costs |
+|---|---|---|
+| Build a plan between the contract and the SQL, instead of filling a SQL template. | The checks run on a tree, not on text. Every database difference sits in one step, adapt. | More code: 2,618 lines where a template would be a few hundred. About 0.2 ms per call. |
+| Join each dimension with `LEFT JOIN` by default. | The brief says a sale with no matching store still counts. | Every join starts as the slower, wider form. |
+| Turn `LEFT JOIN` into `JOIN` when the `WHERE` compares a column of that table. | A comparison with `NULL` is never true, so the filter already drops those rows. The SQL then says what happens. | The rule must prove the answer stays the same. The verify step checks the plan again after every rewrite. |
+| Follow only joins that keep one row per sale, and pick the shortest path. | A join that repeats a sale would count its revenue twice. | Many-to-many relationships, such as a sale with several promotions, are refused, not supported. |
+| Compute each period with a conditional sum in one scan, `SUM(x) FILTER (WHERE period = ...)`. | One pass over the fact table. A region with sales in only one period still gets a row. | A contract with many periods gives a wide row and one sum per period. |
+| Recompute the total row from the base rows with `GROUPING SETS`. | A distinct count must be counted again: 8 orders, not 4 + 3 + 2 = 9. The percent change is computed from the totals, never summed. | A database without `GROUPING SETS` gets a `UNION ALL` of two queries, which reads the fact table twice. |
+| Compare periods as text, `CAST(fiscal_year AS VARCHAR) = '2025'`. | The semantic model declares no column types, and contracts give periods as strings. | The cast stops Postgres from using an index on the column. Column types in the model would remove it. |
+| List each database's features in a TOML profile, with the version that added each one. | Adding a database or a version is a data change. The adapt step picks the preferred form, or a plainer form that gives the same answer, or refuses. | A wrong profile gives wrong SQL. `tests/integration/test_probes.py` runs a small query for each feature against the real database. |
+| Refuse with a named error rather than guess. | A wrong number that looks right is worse than no number. | A contract that could get a close answer gets none, and the caller must fix the contract. |
+| Register the built-in extensions and dialects through entry points, the way a third party would. | One path for built-in and outside code, and the boundary tests guard it. | More indirection than five extensions need. Each new process scans the installed entry points once, on its first call. |
+| Sort every output with a fixed `ORDER BY`, with blanks last, and build SQL with no set or dictionary order. | The brief asks for byte-identical output on every run. | Every query pays for a sort, even when the caller does not need the order. |
+| Use only the standard library at runtime: `tomllib`, `graphlib`, `dataclasses`. | Nothing to install, and nothing that can break the 10 ms budget at import. | Needs Python 3.11 or later. No SQL parser checks the output, so the tests run it on DuckDB and Postgres instead. |
