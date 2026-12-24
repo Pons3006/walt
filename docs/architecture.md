@@ -3,51 +3,41 @@
 ## End to end
 
 ```mermaid
-flowchart TB
-    subgraph caller["Caller"]
-        IN["semantic model (JSON)<br/>contract (JSON)<br/>dialect name, such as postgres@13"]
-    end
+flowchart LR
+    IN["Caller<br/>semantic model (JSON)<br/>contract (JSON)<br/>dialect, such as postgres@13"]
+    GEN["Public API<br/>generate_sql<br/>compile_contract"]
 
-    subgraph api["Public API: contract_sql"]
-        GEN["generate_sql(model, contract, dialect)<br/>compile_contract(...)"]
-    end
-
-    subgraph boot["Built once per process, on the first call"]
-        EP[("Python entry points<br/>built-in and third-party packages")]
-        REG["Registry<br/>extensions · dialects · strategies · measure kinds<br/>rewrite rules · catalog adapters · steps"]
+    subgraph boot["Once per process, on the first call"]
+        direction TB
+        EP[("Python entry points<br/>built-in and third-party")]
+        REG["Registry<br/>extensions, dialects, strategies,<br/>measure kinds, rewrite rules,<br/>catalog adapters, steps"]
         PIPE["Pipeline<br/>steps ordered by needs and provides"]
         EP --> REG --> PIPE
     end
 
-    subgraph run["Run on every call"]
+    subgraph run["Every call: the eight steps"]
         direction TB
-        S1["1 read<br/>JSON schema check per key<br/>extension.read"] -->|specs| S2
-        S2["2 resolve<br/>catalog adapter builds the catalog<br/>extension.resolve"] -->|query| S3
-        S3["3 check<br/>rules across keys<br/>extension.check"] -->|checked| S4
-        S4["4 lower<br/>extension.lower adds parts<br/>PlanBuilder.build"] -->|plan| S5
-        S5["5 rewrite<br/>rewrite rules"] -->|rewritten| S6
-        S6["6 verify<br/>types and grain"] -->|verified| S7
-        S7["7 adapt<br/>dialect profile and strategies<br/>catalog check, verify again"] -->|physical| S8
-        S8["8 spell<br/>printer"]
+        S1["1 read<br/>JSON schema per key, extension.read"]
+        S2["2 resolve<br/>catalog adapter, extension.resolve"]
+        S3["3 check<br/>extension.check, rules across keys"]
+        S4["4 lower<br/>extension.lower, PlanBuilder, join paths"]
+        S5["5 rewrite<br/>rewrite rules"]
+        S6["6 verify<br/>types and grain"]
+        S7["7 adapt<br/>dialect profile, strategies, verify again"]
+        S8["8 spell<br/>printer and dialect overrides"]
+        S1 -->|specs| S2 -->|query| S3 -->|checked| S4 -->|plan| S5 -->|rewritten| S6 -->|verified| S7 -->|physical| S8
     end
 
     subgraph out["Result"]
+        direction TB
         SQL["SQL string"]
-        LIN["lineage stamp<br/>versions, input hashes, rules and strategies used"]
-        ERR["named error<br/>code, place in the contract, hint"]
+        LIN["lineage stamp<br/>versions, input hashes,<br/>rules and strategies used"]
     end
 
-    IN --> GEN --> PIPE --> S1
-    S8 --> SQL
-    S8 --> LIN
-    S1 & S2 & S3 & S4 & S6 & S7 -.->|refuse| ERR
+    ERR["Named error<br/>code, place in the contract, hint<br/>no SQL written"]
 
-    MODEL["semantic model"] -.-> S2
-    EXT["extensions<br/>metrics · group_by · filters · compare · totals"] -.-> S1 & S2 & S3 & S4
-    RW["rewrite rules"] -.-> S5
-    DIA["dialect profile (TOML)<br/>features and versions"] -.-> S7
-    STR["strategies<br/>FILTER or CASE WHEN<br/>GROUPING SETS or UNION ALL"] -.-> S7
-    PR["printer and dialect overrides"] -.-> S8
+    IN --> GEN --> boot --> run --> out
+    run -.->|"read, resolve, check, lower,<br/>verify or adapt refuses"| ERR
 ```
 
 Every value moves forward through one state dictionary. A step reads the names it needs and adds the names it provides, shown on the arrows. Nothing on the call path reads a file, the clock, the environment or the network, so the same three arguments always give the same bytes.
