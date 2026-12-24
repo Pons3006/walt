@@ -297,6 +297,7 @@ ORDER BY q."_grp", q."region" NULLS LAST
 The compiler doesn't write SQL straight from the contract. It first turns the contract into a **plan**, a plain description of the query that belongs to no particular database, such as "read sales, join stores, keep 2026, sum revenue per region". It checks the plan. Only at the end does it turn the plan into SQL for the chosen database.
 
 For every folder and file and the rules between them, see [docs/structure.md](docs/structure.md).
+For the architecture patterns and their trade-offs, see [docs/architecture.md](docs/architecture.md).
 
 ```mermaid
 flowchart LR
