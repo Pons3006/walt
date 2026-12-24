@@ -153,7 +153,11 @@ class Registry:
 
 
 def _distribution(ep):
-    return _normal(ep.dist.name) if ep.dist is not None else "unknown"
+    if ep.dist is None:
+        return "unknown"
+    # The name from the .dist-info folder. ep.dist.name parses METADATA, which imports the
+    # email package and makes the first call about 5 ms slower. Fall back to it if absent.
+    return _normal(getattr(ep.dist, "_normalized_name", None) or ep.dist.name)
 
 
 def _normal(name):

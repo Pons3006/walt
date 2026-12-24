@@ -218,6 +218,78 @@ When a database lacks a feature, the adapt step uses a plainer form that gives t
 
 If no form fits, the compiler refuses with `DIALECT_UNSUPPORTED`. It never prints SQL that the database would reject or answer differently.
 
+## Speed
+
+The brief sets a budget of 10 ms from contract in to SQL string out. A typical call takes 0.17 to 0.36 ms, about 30 times under the budget. Every call is timed with `time.perf_counter_ns`, with the garbage collector on, as it is in real use. To measure on your machine:
+
+```bash
+python scripts/bench.py          # 5000 runs per contract; pass a number for more or fewer
+pytest tests/unit/test_speed.py  # fails if a median call takes 10 ms or more
+```
+
+The numbers below are from an Apple M2 with Python 3.13, with other programs running. The load average was 3.1.
+
+### Warm calls
+
+These are all calls after the first, 5000 per row, in milliseconds. None of the 30,000 calls went over 10 ms.
+
+| Contract | Dialect | p50 | p90 | p99 | p99.9 | Slowest |
+|---|---|---|---|---|---|---|
+| A | duckdb | 0.173 | 0.183 | 0.221 | 0.235 | 0.451 |
+| A | postgres | 0.173 | 0.179 | 0.205 | 0.257 | 0.416 |
+| B | duckdb | 0.357 | 0.371 | 0.402 | 0.466 | 0.553 |
+| B | postgres | 0.359 | 0.391 | 0.643 | 2.553 | 4.850 |
+| C | duckdb | 0.168 | 0.176 | 0.207 | 0.358 | 0.547 |
+| C | postgres | 0.169 | 0.183 | 0.334 | 2.864 | 5.589 |
+
+The medians for each contract are the same on both dialects, because the same nine steps run. The slow calls of 2 to 6 ms on Postgres come from the operating system pausing the process while other programs run. On a quiet machine the slowest call stays under 1.2 ms on every row.
+
+### The first call
+
+The first call in a new process finds the plug-ins, imports their code and reads their TOML files. The compiler keeps the result, so later calls skip this setup. These figures are the median of 7 new processes:
+
+| Stage | Time |
+|---|---|
+| `import contract_sql` | 25.9 ms |
+| First call | 9.1 ms |
+| Second call | 0.44 ms |
+
+The first call used to take 14.2 ms, which was over the budget. A profile showed that the largest single cost was `ep.dist.name`. The registry asks each plug-in for the name of its package, and that property parses the package's METADATA file, which imports Python's `email` package. The registry now reads the name from the `.dist-info` folder instead, which saved about 5 ms. It falls back to `ep.dist.name` if a Python version lacks that.
+
+A service pays this setup once, when the process starts. To keep the first request fast as well, call `generate_sql` once during start-up.
+
+### Where the time goes
+
+Contract B on duckdb, median of 5000 calls:
+
+| Step | Time | Share |
+|---|---|---|
+| read | 25.0 µs | 7% |
+| resolve | 14.8 µs | 4% |
+| check | 2.0 µs | 1% |
+| lower | 31.3 µs | 9% |
+| protect | 0.8 µs | 0% |
+| rewrite | 45.7 µs | 14% |
+| verify | 27.2 µs | 8% |
+| adapt | 159.8 µs | 48% |
+| spell | 29.6 µs | 9% |
+| Total | 336 µs | |
+
+The adapt step takes almost half the time. It rewrites the plan for the database in one pass. Then it checks the result three times: every function and name against the database's profile, a gate for anything the database cannot print, and a second full run of the type checker. These checks are the reason the compiler never prints SQL that a database would answer differently. They could share one walk over the plan, but at a third of a millisecond per call that is not needed yet.
+
+### Larger contracts
+
+The brief asks what breaks if the vocabulary grows ten times. To test that, the benchmark adds 200 metrics to the model. Each contract asks for n of them, each metric with its own filter, grouped by region, filtered to 2026, with a total row.
+
+| Metrics | p50 | p99 | Per metric |
+|---|---|---|---|
+| 1 | 0.55 ms | 0.62 ms | 546 µs |
+| 10 | 0.88 ms | 1.00 ms | 88 µs |
+| 50 | 2.36 ms | 2.96 ms | 47 µs |
+| 200 | 8.94 ms | 17.1 ms | 45 µs |
+
+The time grows in a straight line, by about 45 µs for each metric. A real question asks for a handful of metrics, so this leaves a wide margin. A contract with about 200 metrics reaches the budget, and the slowest of those calls already pass it. At 200 metrics, adapt takes 48% of the time and read takes 16%. Merging adapt's three checks into one walk is the change to make first if contracts get that large.
+
 ## How this was built
 
 I built this project with an AI coding assistant, Claude. I set the requirements and made the design decisions. The assistant drafted code, tests and documentation, and researched practices such as this repository's git workflow. I reviewed the changes, and the tests check every expected answer from the assignment.
