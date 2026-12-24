@@ -65,7 +65,7 @@ def test_example_mysql_dialect_matches_its_golden_sql(model, name):
     Run with UPDATE_GOLDEN=1 to rewrite them after an intended change."""
     import os
     path = PLUGIN / "tests" / "golden" / f"{name}.mysql.sql"
-    text = Compiler(Registry.discover()).compile(model, CASE[name].contract, "mysql").sql + "\n"
+    text = Compiler(Registry.discover()).compile(model, CASE[name].contract, "mysql").sql
     if os.environ.get("UPDATE_GOLDEN"):
         path.parent.mkdir(exist_ok=True)
         path.write_text(text)

@@ -41,7 +41,7 @@ def test_key_order_does_not_matter(model, contracts, name, dialect):
 def test_golden_sql(model, contracts, name, dialect):
     """Run with UPDATE_GOLDEN=1 to rewrite the files after an intended change."""
     path = GOLDEN / f"{name}.{dialect}.sql"
-    text = sql(model, contracts[name], dialect) + "\n"
+    text = sql(model, contracts[name], dialect)
     if os.environ.get("UPDATE_GOLDEN"):
         path.write_text(text)
     assert path.read_text() == text
