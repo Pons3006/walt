@@ -1,16 +1,16 @@
-# Walt — Contract to SQL
+# Contract to SQL
 
-Walt compiles structured analytical query contracts into deterministic SQL for DuckDB, PostgreSQL and ANSI SQL. It is designed for applications that use an AI or another caller to translate business questions into JSON, with a semantic model defining the available metrics, dimensions and relationships.
+The compiler translates structured analytical query contracts into deterministic SQL for DuckDB, PostgreSQL and ANSI SQL. It is designed for applications that use an AI or another caller to translate business questions into JSON, with a semantic model defining the available metrics, dimensions and relationships.
 
 ```mermaid
 flowchart LR
     Q["Business question"] --> C["JSON contract"]
-    C --> W["Walt"]
+    C --> W["Compiler"]
     W --> S["SQL"]
     S --> D["Database"]
 ```
 
-Walt's compiler runs entirely locally with Python's standard library. It validates the contract, builds and verifies a dialect-independent plan, and renders SQL for the selected database. Database execution is handled by the caller.
+The compiler runs entirely locally with Python's standard library. It validates the contract, builds and verifies a dialect-independent plan, and renders SQL for the selected database. Database execution is handled by the caller.
 
 | Assignment requirement | Approach |
 |---|---|
