@@ -1,6 +1,6 @@
 # Architecture
 
-Walt is a deterministic compiler for analytical queries. It accepts a JSON query contract, a semantic model and a SQL dialect, then returns SQL. The contract describes the requested answer using business terms. The semantic model maps those terms to tables, columns, aggregations and relationships.
+Contract to SQL is a deterministic compiler for analytical queries. It accepts a JSON query contract, a semantic model and a SQL dialect, then returns SQL. The contract describes the requested answer using business terms. The semantic model maps those terms to tables, columns, aggregations and relationships.
 
 The compiler runs locally using only the Python standard library. Question interpretation, database execution and result presentation belong to the caller. The original requirements are byte-identical SQL for repeated inputs and a compilation budget of 10 ms.
 
@@ -10,7 +10,7 @@ For setup and examples, see the [README](../README.md). For the package and file
 
 ```mermaid
 flowchart TD
-    C["Query contract"] --> W["Walt compiler"]
+    C["Query contract"] --> W["Contract to SQL compiler"]
     M["Semantic model"] --> W
     D["SQL dialect and version"] --> W
     W --> R["SQL, plans and lineage"]
@@ -19,7 +19,7 @@ flowchart TD
     DB --> A["Answer"]
 ```
 
-The semantic model is the compiler's source of information about the database. Walt does not inspect the actual schema, execute queries or obtain query plans from the database. The caller is responsible for supplying an accurate model, selecting a compatible dialect and executing the result.
+The semantic model is the compiler's source of information about the database. The compiler does not inspect the actual schema, execute queries or obtain query plans from the database. The caller is responsible for supplying an accurate model, selecting a compatible dialect and executing the result.
 
 Two entry points serve different callers.
 
@@ -34,9 +34,9 @@ Both use the same compiler. The standard compiler is initialized lazily and reus
 
 ### Initialization
 
-On the first call to the public API, Walt discovers the built-in plug-ins, reads their manifests and dialect profiles, validates the registry and builds the pipeline. This initialization is shared by subsequent calls.
+On the first call to the public API, the compiler discovers the built-in plug-ins, reads their manifests and dialect profiles, validates the registry and builds the pipeline. This initialization is shared by subsequent calls.
 
-`Registry.standard()` loads plug-ins from Walt's own distribution. Loading third-party packages requires an explicit registry choice, such as `Registry.discover(allow=...)`. Discovery can execute installed plug-in code, so the caller determines which packages to trust.
+`Registry.standard()` loads plug-ins from the compiler's own distribution. Loading third-party packages requires an explicit registry choice, such as `Registry.discover(allow=...)`. Discovery can execute installed plug-in code, so the caller determines which packages to trust.
 
 There are two independent dependency orders.
 
@@ -141,7 +141,7 @@ For instance, `compare` runs after `metrics` because it replaces each measure wi
 
 The package boundaries keep database-specific behavior in `dialects/`, contract semantics in `extensions/`, and orchestration in `compiler/`. The core supplies the plan language, checker, diagnostics and pipeline runner. [Architecture tests](../tests/architecture/test_boundaries.py) check permitted imports, standard-library-only dependencies and the absence of contract-field names in the layers that process plans.
 
-Third-party plug-ins use [`contract_sql.plugins`](../src/contract_sql/plugins.py) for the public plug-in types. The [example package](../examples/plugin/) demonstrates a separate contract extension and MySQL dialect registered without modifying Walt.
+Third-party plug-ins use [`contract_sql.plugins`](../src/contract_sql/plugins.py) for the public plug-in types. The [example package](../examples/plugin/) demonstrates a separate contract extension and MySQL dialect registered without modifying the compiler.
 
 ## 6. Correctness and reproducibility
 
