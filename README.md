@@ -1,121 +1,137 @@
-# Contract to SQL
+# Walt — Contract to SQL
 
-A compiler that turns a question about business data into a SQL query.
+Walt compiles structured analytical query contracts into deterministic SQL for DuckDB, PostgreSQL and ANSI SQL. It is designed for applications that use an AI or another caller to translate business questions into JSON, with a semantic model defining the available metrics, dimensions and relationships.
 
-Someone asks a question, such as "how much did we sell online this year?". An AI writes that question down as a small JSON document called a **contract**. The contract says which numbers to fetch, how to group them and which rows to keep. This compiler reads the contract and writes SQL for the chosen database. The database runs the SQL and returns the answer.
-
-```
-question  →  contract (JSON)  →  compiler  →  SQL  →  database  →  answer
-```
-
-The compiler always writes the same SQL for the same contract, and it doesn't call an AI or the network. If a contract asks for something the compiler can't answer correctly, it refuses with a clear error instead of guessing.
-
-## An example
-
-The question: "In 2026, how much revenue came from online sales, and how much in total?"
-
-The contract:
-
-```json
-{
-  "metrics": [
-    { "name": "total_revenue", "as": "online_rev",
-      "filters": [ { "field": "channel", "op": "=", "value": "Online" } ] },
-    { "name": "total_revenue" }
-  ],
-  "filters": [
-    { "field": "fiscal_year", "op": "=", "value": 2026 }
-  ]
-}
+```mermaid
+flowchart LR
+    Q["Business question"] --> C["JSON contract"]
+    C --> W["Walt"]
+    W --> S["SQL"]
+    S --> D["Database"]
 ```
 
-It asks for revenue twice. The first copy is named `online_rev` and counts online sales only. Both copies count 2026 only. The answer: online revenue is 420, and total revenue is 710.
+Walt's compiler runs entirely locally with Python's standard library. It validates the contract, builds and verifies a dialect-independent plan, and renders SQL for the selected database. Database execution is handled by the caller.
 
-## Setup
+| Assignment requirement | Approach |
+|---|---|
+| Deterministic SQL | Stable compilation pipeline and byte-for-byte golden tests. |
+| Correct analytical results | Grain-preserving joins, conditional measures, recomputed totals and execution tests. |
+| Multiple SQL dialects | Capability profiles with equivalent fallback strategies. |
+| Extensibility | Registered extensions, dialects, measure kinds and rewrite rules. |
+| Under 10 ms compilation | Recorded warm-call medians of approximately 0.17–0.36 ms for the assignment cases. |
 
-You need Python 3.11 or later.
+## Quick start
+
+Requires Python 3.11 or later. From the repository root, install the package and development dependencies.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-```
-
-This installs the package `walt`, which you import as `contract_sql`. The compiler itself needs only Python's standard library. The `dev` extra installs DuckDB, which runs the queries in the demo and the tests, plus pytest, the Postgres driver and pyright. `pytest` runs pyright too, so a type error fails the tests.
-
-## Quick start
-
-Run the sample contracts. For each one you see the question, the SQL and the answer, checked against the expected answer:
-
-```bash
 python scripts/demo.py
 ```
 
-It runs the five samples in `tests/contracts/`: the assignment's A, B and C first, then one extra sample each for filters and group_by. To run only some, name their files:
+The demo compiles the five sample contracts, executes them on an in-memory DuckDB database and checks the column names and result rows against their expected answers.
 
-```bash
-python scripts/demo.py tests/contracts/totals/C.json
+```text
+5 of 5 answers match the expected answers.
 ```
 
-Two options choose where the SQL runs and how it is worded:
-- `--engine` is the database that runs the SQL: `duckdb`, the default, `postgres`, or `none` to print the SQL only;
-- `--dialect` is the SQL wording, such as `ansi` or `postgres@9.4`. It defaults to the engine's name.
+To install only the compiler, use `pip install -e .`. The package is distributed as `walt` and imported as `contract_sql`.
 
-```bash
-export WALT_PG_DSN="postgresql://user@localhost:5432/dbname"
-python scripts/demo.py --engine postgres
-python scripts/demo.py --engine postgres --dialect postgres@9.4    # an older version, without GROUPING SETS
-python scripts/demo.py --engine none --dialect postgres            # see the SQL without a server
-```
-
-On Postgres, the demo loads the test data into a new schema, runs the queries there, and drops the schema at the end. The same `WALT_PG_DSN` variable makes `pytest` run every test on Postgres too.
-
-Use the compiler from your own code:
+### Python API
 
 ```python
 import json
+from pathlib import Path
 from contract_sql import generate_sql
 
-model = json.load(open("tests/fixtures/semantic_model.json"))    # describes the tables
-contract = json.load(open("tests/contracts/metrics/A.json"))     # the question
+model = json.loads(Path("tests/fixtures/semantic_model.json").read_text())
+contract = {
+    "metrics": [{"name": "total_revenue"}],
+    "group_by": ["region"],
+}
 
 sql = generate_sql(model, contract, "duckdb")
 print(sql)
 ```
 
-`generate_sql` takes three things:
-- **the semantic model**, which says which tables exist, how they connect, and which numbers and categories can be asked for;
-- **the contract**, which is the question;
-- **the database name**: `"duckdb"`, `"postgres"` or `"ansi"`.
+| Input | Description |
+|---|---|
+| Semantic model | Declares datasets, relationships, metrics and dimensions. See the [sample model](tests/fixtures/semantic_model.json). |
+| Contract | Describes which metrics to return, grouping, filtering, comparisons and totals. |
+| Dialect | Controls SQL syntax and capabilities, such as `duckdb`, `postgres`, `postgres@9.4` or `ansi`. |
 
-Run the tests:
+For callers that need to inspect the plan or record how SQL was produced:
+
+```python
+from contract_sql import compile_contract
+
+result = compile_contract(model, contract, "duckdb")
+print(result.sql)
+print(result.lineage)
+```
+
+The result includes the verified logical plan (`result.plan`), dialect-adapted plan (`result.physical`) and lineage containing input hashes, compiler version, dialect information and applied rules.
+
+### Running against PostgreSQL
 
 ```bash
-pytest
+export WALT_PG_DSN="postgresql://user@localhost:5432/dbname"
+python scripts/demo.py --engine postgres
+python scripts/demo.py --engine postgres --dialect postgres@9.4
 ```
+
+Use a database account with permission to create and drop schemas. The demo creates a temporary test schema, loads the sample data, checks the results and removes that schema on exit. The version-specific dialect example exercises the fallback without `GROUPING SETS`.
+
+To compile without executing, or to run a single contract:
+
+```bash
+python scripts/demo.py --engine none --dialect postgres
+python scripts/demo.py tests/contracts/totals/C.json
+```
+
+## Supported contracts
+
+| Field | Purpose |
+|---|---|
+| `metrics` | Required list of metric names, with optional aliases and per-metric filters. Supports sum and distinct count. |
+| `group_by` | Optional list of dimensions defining the output grain. |
+| `filters` | Optional global dimension predicates. Operators include equality, inequality, range comparisons and `in`. |
+| `compare` | Two or more periods side by side, optionally returning values, absolute changes and percentage changes. More than two periods require a base period. |
+| `totals` | Optional grand total, recalculated from the underlying rows. Requires grouping. |
+
+The semantic model resolves business names to columns and identifies the joins needed by a contract. All requested metrics must use the same fact table, with joins restricted to declared grain-preserving relationships.
 
 ## The three questions from the assignment
 
-The assignment gives three contracts and their correct answers. The compiler gets all three right on DuckDB and on Postgres. Their files are in `tests/contracts/`.
+All examples below use the same [semantic model](tests/fixtures/semantic_model.json) and [sample data](tests/fixtures/data.sql). The SQL links point to the exact expected compiler output checked by the golden tests. The demo executes the contracts and compares them to the expected result files.
 
 ### A. Online revenue and total revenue
 
-"In 2026, how much revenue came from online sales, and how much in total?" This is the example at the top of this page.
+> In 2026, how much revenue came from online sales, and how much in total?
 
-| online_rev | total_revenue |
-|---|---|
-| 420 | 710 |
-
-#### Output on DuckDB and Postgres
-
-`python scripts/demo.py --engine duckdb` and `--engine postgres` both print these rows for A. The demo checks them against the expected answer.
-
-```text
-  online_rev  total_revenue
-       420.0          710.0
+```json
+{
+  "metrics": [
+    { "name": "total_revenue", "as": "online_rev",
+      "filters": [ { "field": "channel", "op": "=", "value": "Online", "model": "fact_sales" } ] },
+    { "name": "total_revenue" }
+  ],
+  "group_by": [],
+  "filters": [
+    { "field": "fiscal_year", "op": "=", "value": 2026, "model": "dim_calendar" }
+  ]
+}
 ```
 
-<details><summary>SQL, the same for DuckDB and Postgres</summary>
+The global year condition applies to both aggregations. The channel condition applies only to the measure named `online_rev`, so the two revenue figures can be retrieved in one query.
+
+| online_rev | total_revenue |
+|---:|---:|
+| 420 | 710 |
+
+Generated SQL (DuckDB and Postgres)
 
 ```sql
 SELECT
@@ -126,11 +142,11 @@ JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
 WHERE "dim_calendar"."fiscal_year" = 2026
 ```
 
-</details>
+[Contract](tests/contracts/metrics/A.json) · [Expected rows](tests/contracts/metrics/A.rows.json) · [DuckDB SQL](tests/golden/A.duckdb.sql) · [Postgres SQL](tests/golden/A.postgres.sql)
 
 ### B. Revenue by region, 2025 against 2026
 
-"For each region, what was revenue in 2025 and 2026, how much did it change, and by what percent? Add a total row."
+> For each region, what was revenue in 2025 and 2026, how much did it change, and by what percent? Add a total row.
 
 ```json
 {
@@ -146,28 +162,17 @@ WHERE "dim_calendar"."fiscal_year" = 2026
 }
 ```
 
-| region | 2025 | 2026 | change | percent |
-|---|---|---|---|---|
+| Region | 2025 | 2026 | Change | Percent |
+|---|---:|---:|---:|---:|
 | North | 100 | 250 | +150 | +150% |
 | South | 200 | 370 | +170 | +85% |
 | West | 150 | 90 | −60 | −40% |
 | Total | 450 | 710 | +260 | +57.8% |
 
-The total row's percent is 260 divided by 450, which is 57.8%. Adding up the three region percents would give 195%, which is wrong. The compiler works out the total row's percent from the total row's own numbers.
+The grand total's percentage change is calculated from that row's own base and primary revenue values, using 260 ÷ 450 × 100. Percentage changes with a zero denominator return NULL.
 
-#### Output on DuckDB and Postgres
-
-`python scripts/demo.py --engine duckdb` and `--engine postgres` both print these rows for B. The demo checks them against the expected answer.
-
-```text
-  region  total_revenue_2025  total_revenue_2026  total_revenue_delta  total_revenue_pct_change
-   North               100.0               250.0                150.0                     150.0
-   South               200.0               370.0                170.0                      85.0
-    West               150.0                90.0                -60.0                     -40.0
-   Total               450.0               710.0                260.0                      57.8
-```
-
-<details><summary>SQL for DuckDB</summary>
+<details>
+<summary>Generated SQL for DuckDB</summary>
 
 ```sql
 SELECT
@@ -193,35 +198,11 @@ ORDER BY q."_grp", q."region" NULLS LAST
 
 </details>
 
-<details><summary>SQL for Postgres</summary>
-
-```sql
-SELECT
-  CASE WHEN "_grp" = 1 THEN 'Total' ELSE "region" END AS "region",
-  "total_revenue_2025",
-  "total_revenue_2026",
-  "total_revenue_2026" - "total_revenue_2025" AS "total_revenue_delta",
-  (100.0 * ("total_revenue_2026" - "total_revenue_2025")) / NULLIF("total_revenue_2025", 0) AS "total_revenue_pct_change"
-FROM (
-  SELECT
-    GROUPING(CAST("dim_store"."region" AS TEXT)) AS "_grp",
-    CAST("dim_store"."region" AS TEXT) AS "region",
-    SUM("fact_sales"."revenue") FILTER (WHERE CAST("dim_calendar"."fiscal_year" AS TEXT) = '2025') AS "total_revenue_2025",
-    SUM("fact_sales"."revenue") FILTER (WHERE CAST("dim_calendar"."fiscal_year" AS TEXT) = '2026') AS "total_revenue_2026"
-  FROM "fact_sales"
-  LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
-  JOIN "dim_calendar" ON "fact_sales"."order_date" = "dim_calendar"."date"
-  WHERE CAST("dim_calendar"."fiscal_year" AS TEXT) IN ('2025', '2026')
-  GROUP BY GROUPING SETS ((CAST("dim_store"."region" AS TEXT)), ())
-) AS q
-ORDER BY q."_grp", q."region" NULLS LAST
-```
-
-</details>
+[Contract](tests/contracts/compare/B.json) · [Expected rows](tests/contracts/compare/B.rows.json) · [DuckDB SQL](tests/golden/B.duckdb.sql) · [Postgres SQL](tests/golden/B.postgres.sql)
 
 ### C. Orders by region
 
-"How many orders did each region have? Add a total row."
+> How many orders did each region have? Add a total row.
 
 ```json
 {
@@ -231,28 +212,17 @@ ORDER BY q."_grp", q."region" NULLS LAST
 }
 ```
 
-| region | orders |
-|---|---|
+| Region | Orders |
+|---|---:|
 | North | 4 |
 | South | 3 |
 | West | 2 |
 | Total | 8 |
 
-The regions add up to 9, but the total is 8. That is correct. Order O-203 bought from a North store and a South store, so it counts once in each region. In the total it is still one order. The compiler counts the total by counting distinct orders again over all rows, not by adding up the region rows.
+Order O-203 appears in both North and South. The grouped counts sum to 9, while the independently recalculated distinct count over all input rows is 8.
 
-#### Output on DuckDB and Postgres
-
-`python scripts/demo.py --engine duckdb` and `--engine postgres` both print these rows for C. The demo checks them against the expected answer.
-
-```text
-  region  order_count
-   North            4
-   South            3
-    West            2
-   Total            8
-```
-
-<details><summary>SQL for DuckDB</summary>
+<details>
+<summary>Generated SQL for DuckDB</summary>
 
 ```sql
 SELECT
@@ -272,137 +242,112 @@ ORDER BY q."_grp", q."region" NULLS LAST
 
 </details>
 
-<details><summary>SQL for Postgres</summary>
+[Contract](tests/contracts/totals/C.json) · [Expected rows](tests/contracts/totals/C.rows.json) · [DuckDB SQL](tests/golden/C.duckdb.sql) · [Postgres SQL](tests/golden/C.postgres.sql)
 
-```sql
-SELECT
-  CASE WHEN "_grp" = 1 THEN 'Total' ELSE "region" END AS "region",
-  "order_count"
-FROM (
-  SELECT
-    GROUPING(CAST("dim_store"."region" AS TEXT)) AS "_grp",
-    CAST("dim_store"."region" AS TEXT) AS "region",
-    COUNT(DISTINCT "fact_sales"."order_id") AS "order_count"
-  FROM "fact_sales"
-  LEFT JOIN "dim_store" ON "fact_sales"."store_id" = "dim_store"."store_id"
-  GROUP BY GROUPING SETS ((CAST("dim_store"."region" AS TEXT)), ())
-) AS q
-ORDER BY q."_grp", q."region" NULLS LAST
-```
-
-</details>
+Two additional examples cover [global filters](tests/contracts/filters/north_and_west_2026.json) and [grouping by channel](tests/contracts/group_by/by_channel.json).
 
 ## How it works
 
-The compiler doesn't write SQL straight from the contract. It first turns the contract into a **plan**, a plain description of the query that belongs to no particular database, such as "read sales, join stores, keep 2026, sum revenue per region". It checks the plan. Only at the end does it turn the plan into SQL for the chosen database.
-
-For every folder and file and the rules between them, see [docs/structure.md](docs/structure.md).
-For the architecture patterns and their trade-offs, see [docs/architecture.md](docs/architecture.md).
+The compiler follows eight stages, from validation of the contract through SQL rendering.
 
 ```mermaid
-flowchart LR
-    C[contract] --> R[read and check]
-    M[semantic model] --> R
-    R --> P[build the plan]
-    P --> V[check the plan]
-    V --> D[adapt to the database]
-    D --> S[print SQL]
+flowchart TD
+    C["Read and resolve"] --> V["Check and lower"]
+    V --> R["Rewrite and verify"]
+    R --> A["Adapt and spell"]
+    A --> S["SQL and lineage"]
 ```
 
-### The steps
+- Front end — validate the contract, resolve catalog names, check cross-field semantics and build the logical plan.
+- Middle end — apply logical rewrites and verify types, references and aggregation grain.
+- Back end — adapt the plan to the selected dialect, verify it again and render SQL.
 
-| Step | What it does | Example |
+SQL dialect profiles describe available capabilities and spellings. When an optional feature is absent, the adapter chooses a compatible strategy.
+
+| Construct | Native form | Fallback |
 |---|---|---|
-| read | Checks that each part of the contract has the right shape. | `metrics` must be a list, and each item needs a `name`. |
-| resolve | Looks up every name in the semantic model. | `total_revenue` means the sum of `fact_sales.revenue`. |
-| check | Checks rules that span several parts of the contract. | A total row needs a `group_by`. |
-| lower | Builds the plan. | "Join stores, keep 2026, sum revenue per region." |
-| rewrite | Swaps in a simpler plan that gives the same answer. | `LEFT JOIN` becomes `JOIN` when the `WHERE` already drops sales with no match. An outer `SELECT` that only repeats its columns is dropped. |
-| verify | Checks the finished plan for mistakes. | No join that counts the same sale twice. |
-| adapt | Changes the plan to fit the chosen database. | Postgres 9.4 has no `GROUPING SETS`, so the total row is built another way. |
-| spell | Prints the plan as SQL. | `SELECT ... FROM "fact_sales" LEFT JOIN ...` |
+| Conditional aggregation | `FILTER (WHERE ...)` | `CASE WHEN` within the aggregation |
+| Grand total | `GROUPING SETS` | `UNION ALL` with an independent total aggregation |
+| Null ordering | `NULLS FIRST/LAST` | Sort expression using `CASE` |
+| Fractional division | Native division | Cast an operand to a real type |
 
-If any step finds a problem, the compiler stops with a named error and writes no SQL.
+See [Architecture](docs/architecture.md) for the lifecycle, plan language, extension boundaries, design trade-offs and known limitations. See [Project structure](docs/structure.md) for package and file responsibilities.
 
-### Extensions
+## Errors and validation
 
-Each top-level key of the contract has its own **extension**: a folder of code that handles that key and nothing else.
+The compiler raises named errors for invalid contracts or unsupported features. Callers can handle these by catching `ContractError`.
 
-```
-src/contract_sql/extensions/
-  metrics/     the numbers to fetch
-  group_by/    how to split the rows
-  filters/     which rows to keep
-  compare/     periods side by side
-  totals/      the total row
+```python
+from contract_sql import ContractError, generate_sql
+
+try:
+    generate_sql(model, {"metrics": [{"name": "missing_metric"}]}, "duckdb")
+except ContractError as error:
+    print(error.code, error.path, error.hint)
 ```
 
-Each folder holds two files:
-- `manifest.toml` says which contract key the extension reads, what a valid value looks like, when it runs, and which errors it can raise;
-- `extension.py` reads that key and adds its part to the plan.
+This returns the `METRIC_UNKNOWN` error code and a pointer to the invalid contract field. Other examples include missing join paths, ambiguous joins, invalid totals and unsupported dialect features.
 
-The core of the compiler doesn't know what "compare" or "totals" mean. It runs the extensions in order and joins their parts into one plan. A new kind of question is a new folder, and the core and the other extensions stay the same. [Adding a feature](#adding-a-feature) shows how `having` and a monthly trend would fit.
-
-### Databases
-
-Databases write SQL in slightly different ways. Each database has a short settings file in `src/contract_sql/dialects/profiles/` that lists what it supports. Postgres, for example, supports `FILTER` only from version 9.4.
-
-When a database lacks a feature, the adapt step uses a plainer form that gives the same answer:
-
-| What the plan needs | Preferred form | Plainer form |
-|---|---|---|
-| Sum only some rows | `SUM(x) FILTER (WHERE ...)` | `SUM(CASE WHEN ... THEN x END)` |
-| A total row | `GROUP BY GROUPING SETS` | Two queries joined with `UNION ALL` |
-| Blanks sorted last | `NULLS LAST` | An extra sort column |
-| Division keeps decimals | `a / b` | `CAST(a AS DOUBLE PRECISION) / b` |
-
-If no form fits, the compiler refuses with `DIALECT_UNSUPPORTED`. It never prints SQL that the database would reject or answer differently.
+The compiler relies on the semantic model for database structure and relationship cardinality. It does not inspect the live database or guarantee the execution plan's performance. For current limits, including identifier collisions on case-insensitive databases, see [Architecture — Current limits](docs/architecture.md#8-current-limits).
 
 ## Adding a feature
 
-A new contract key is a new extension folder. Nothing that exists changes:
+The registry assembles the compiler from plug-ins. Each existing contract field has its own extension, with a manifest and Python implementation.
 
-1. Make a folder in `src/contract_sql/extensions/` with a `manifest.toml` and an `extension.py`, like `totals/`.
-2. In the manifest, name the key, its JSON schema, the extensions it runs after, and the errors it raises.
-3. In `extension.py`, write `read` to turn the value into a spec, `check` for rules that span keys, and `lower` to add blocks to the plan.
-4. Register the folder under `contract_sql.extensions` in `pyproject.toml`.
-5. Add a sample contract with its expected rows to `tests/contracts/`. The tests then run it on every database.
+1. Define the contract schema and extension dependencies in a `manifest.toml`.
+2. Implement the extension's `read`, `resolve`, `check` and `lower` behavior as needed.
+3. Register the extension through the `contract_sql.extensions` entry-point group.
+4. Provide sample contracts, expected result rows and tests.
+5. Extend the plan language and renderer if the feature needs a construct that the existing plan cannot represent or print.
 
-The brief names two features. Neither needs a change to the core, the dialects or the other extensions.
+The [example plug-in package](examples/plugin/) demonstrates an independently installable extension and MySQL dialect. To try discovery:
 
-### `having`
-
-"Which regions made more than 300 in revenue?" The condition applies after the sums, not to the raw rows.
-
-```json
-"having": [ { "metric": "total_revenue", "op": ">", "value": 300 } ]
+```bash
+pip install -e examples/plugin
 ```
 
-The extension would add a `Filter` block above the `Aggregate`, on the metric's output column. The printer would write it as a `WHERE` on the outer query, which every database accepts. It would refuse with `METRIC_UNKNOWN` when the metric is not one of the contract's metrics. Two combinations need a decision first. With `totals`, the condition must not drop the total row. With `compare`, the contract has to say which period the condition applies to.
+```python
+from contract_sql import Compiler, Registry
 
-### A monthly trend
-
-"Revenue per month in 2026."
-
-```json
-"time_grain": { "field": "date", "grain": "month" }
+registry = Registry.discover(allow={"walt", "walt-example-plugin"})
+compiler = Compiler(registry)
 ```
 
-The extension would add a group column made with the function `date_trunc_month`, and sort the rows by month, oldest first. The function list and the DuckDB and Postgres profiles already hold `date_trunc_month`, so the dialect layer needs nothing new. It would refuse with `DIMENSION_UNKNOWN` when the field is not a date, and with `DIALECT_UNSUPPORTED` when a database has no spelling for the grain. Each further grain, such as week or quarter, is one more entry in the function list and the profiles. Months with no sales need a decision before building: show them as 0, or leave them out.
+Discovery loads installed Python code. The allow-list lets callers select trusted packages. The standard public API loads built-in plug-ins only.
 
-### Other likely features
+### Potential extensions
 
-| Feature | Question | What it needs |
-|---|---|---|
-| Order and limit | "The top 5 stores by revenue." | The existing `Sort` block, plus a new `Limit` block. `LIMIT` against `FETCH FIRST` goes in the dialect profiles. Ties at the cut need a second sort key, so the output stays the same on every run. |
-| Derived metrics | "Average order value." | A `Compute` block that divides the totals, never an average of per-row ratios. The formula may belong in the semantic model instead of the contract. |
-| Share of total | "What percent of revenue came from each region?" | A new window block, `SUM(x) OVER ()`. A database without windows can join to a one-row total, as a fallback in the dialect layer. |
-| Rank | "Rank stores by revenue within each region." | The same window block, with `RANK()` or `DENSE_RANK()`, chosen by the contract. |
-| Rolling windows | "Revenue over the last three months." | The window block over the monthly trend's month column. Missing months need filling first, or a three-row window covers more than three months. |
+The following are proposed capabilities, outside the current contract schema.
+
+| Feature | Approach and design considerations |
+|---|---|
+| `having` | Add post-aggregation filtering. Extend the builder and printer to support this placement of a filter, and define its interaction with comparisons and total rows. |
+| Monthly trend | Group using the existing `date_trunc_month` function on a model-declared date dimension. Define validation of date types, empty-month behavior and chronological ordering. |
+| Top N | Add a limit block and dialect spelling. Define tie-breaking so results remain deterministic. |
+| Derived metrics | Compute formulas from aggregated measures, with explicit division and zero-denominator behavior. |
+| Share of total, rank and rolling windows | Add window expressions or equivalent fallback plans, with clear ordering and missing-period semantics. |
+
+## Tests
+
+Run the suite from the repository root after installing the development dependencies.
+
+```bash
+pytest
+```
+
+| Suite | Coverage |
+|---|---|
+| Unit | Contract refusals, determinism, SQL golden files, plan checker, lineage, pipeline and warm-call latency. |
+| Integration | Execution of sample contracts, generated contracts, joins, escaping and dialect capability probes. |
+| Architecture | Import boundaries, plug-in registration, dialect profiles, extension composition and Pyright type checking. |
+
+DuckDB execution tests run by default. Set `WALT_PG_DSN` to include Postgres execution tests. The reduced-capability profiles exercise SQL fallback strategies. Install the example plug-in package to include its discovery and conformance tests.
+
+The [test fixtures](tests/fixtures/) and [contract cases](tests/contracts/) are shared by the demo and test suite.
 
 ## Speed
 
-The brief sets a budget of 10 ms from contract in to SQL string out. A typical call takes 0.17 to 0.36 ms, about 30 times under the budget. To measure on your machine:
+The assignment sets a 10 ms compilation budget. The recorded warm-call medians for the three assignment contracts range from 0.168 to 0.357 ms. These measurements cover compilation only. To reproduce the benchmark on your machine:
 
 ```bash
 python scripts/bench.py          # 5000 timed calls per row; pass a number for more or fewer
@@ -457,7 +402,7 @@ Process 1 is the first of the run, and it usually reads the files from disk:
 
 ### Stress test: made-up contracts with many metrics
 
-This test is not about the brief's contracts. A, B and C ask for one or two metrics each, and their times are in the tables above. This test answers a different question from the brief: what breaks if the vocabulary grows ten times.
+This workload measures how compilation latency changes as the number of requested metrics increases.
 
 The benchmark adds 200 made-up metrics, `m0` to `m199`, to the model. Each test contract asks for n of them, each metric with its own filter, grouped by region, filtered to 2026, with a total row. Times are in milliseconds.
 
@@ -468,7 +413,7 @@ The benchmark adds 200 made-up metrics, `m0` to `m199`, to the model. Each test 
 | 50 | 2.26 | 2.33 | 2.37 | 2.39 | 2.45 | 2.48 | 0 |
 | 200 | 7.71 | 7.91 | 8.03 | 8.09 | 9.62 | 9.87 | 0 |
 
-The time grows in a straight line, by about 37 µs for each metric. A real question asks for a handful of metrics, so a real contract stays far from the budget. At 200 metrics the slowest of 1000 calls takes 9.87 ms, just under the budget. That is the real limit, because p50 is already 7.9 ms. The adapt step is the largest of the eight steps, so merging its three checks into one walk is the change to make first if contracts get that large.
+In this workload the observed growth is approximately linear, at 37 µs per additional metric. At 200 metrics the largest measured latency was 9.87 ms. This is a workload-specific result. The 10 ms target is assessed using warm-call medians in the automated tests, and neither the benchmark nor the tests establish a maximum latency for arbitrary contracts.
 
 ## How this was built
 
