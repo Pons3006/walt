@@ -1,152 +1,211 @@
 # Architecture
 
-## End to end
+Walt is a deterministic compiler for analytical queries. It accepts a JSON query contract, a semantic model and a SQL dialect, then returns SQL. The contract describes the requested answer using business terms. The semantic model maps those terms to tables, columns, aggregations and relationships.
+
+The compiler runs locally using only the Python standard library. Question interpretation, database execution and result presentation belong to the caller. The original requirements are byte-identical SQL for repeated inputs and a compilation budget of 10 ms.
+
+For setup and examples, see the [README](../README.md). For the package and file layout, see [Project structure](structure.md).
+
+## 1. System boundary
 
 ```mermaid
-flowchart LR
-    IN["Caller<br/>semantic model (JSON)<br/>contract (JSON)<br/>dialect, such as postgres@13"]
-    GEN["Public API<br/>generate_sql<br/>compile_contract"]
-
-    subgraph boot["Once per process, on the first call"]
-        direction TB
-        EP[("Python entry points<br/>built-in and third-party")]
-        REG["Registry<br/>extensions, dialects, strategies,<br/>measure kinds, rewrite rules,<br/>catalog adapters, steps"]
-        PIPE["Pipeline<br/>steps ordered by needs and provides"]
-        EP --> REG --> PIPE
-    end
-
-    subgraph run["Every call: the eight steps"]
-        direction TB
-        S1["1 read<br/>JSON schema per key, extension.read"]
-        S2["2 resolve<br/>catalog adapter, extension.resolve"]
-        S3["3 check<br/>extension.check, rules across keys"]
-        S4["4 lower<br/>extension.lower, PlanBuilder, join paths"]
-        S5["5 rewrite<br/>rewrite rules"]
-        S6["6 verify<br/>types and grain"]
-        S7["7 adapt<br/>dialect profile, strategies, verify again"]
-        S8["8 spell<br/>printer and dialect overrides"]
-        S1 -->|specs| S2 -->|query| S3 -->|checked| S4 -->|plan| S5 -->|rewritten| S6 -->|verified| S7 -->|physical| S8
-    end
-
-    subgraph out["Result"]
-        direction TB
-        SQL["SQL string"]
-        LIN["lineage stamp<br/>versions, input hashes,<br/>rules and strategies used"]
-    end
-
-    ERR["Named error<br/>code, place in the contract, hint<br/>no SQL written"]
-
-    IN --> GEN --> boot --> run --> out
-    run -.->|"read, resolve, check, lower,<br/>verify or adapt refuses"| ERR
+flowchart TD
+    C["Query contract"] --> W["Walt compiler"]
+    M["Semantic model"] --> W
+    D["SQL dialect and version"] --> W
+    W --> R["SQL, plans and lineage"]
+    W -.-> E["Diagnostic"]
+    R --> DB["Database execution by caller"]
+    DB --> A["Answer"]
 ```
 
-Every value moves forward through one state dictionary. A step reads the names it needs and adds the names it provides, shown on the arrows. Nothing on the call path reads a file, the clock, the environment or the network, so the same three arguments always give the same bytes.
+The semantic model is the compiler's source of information about the database. Walt does not inspect the actual schema, execute queries or obtain query plans from the database. The caller is responsible for supplying an accurate model, selecting a compatible dialect and executing the result.
 
-The plan in the middle has three forms:
-- `plan`, after lower: blocks such as `Scan`, `Join`, `Filter`, `Aggregate` and `Compute`, with no extension name left;
-- `verified`, after rewrite and verify: the same answer in a simpler shape, checked for types and grain;
-- `physical`, after adapt: the plan with every construct in a form the chosen database accepts.
+Two entry points serve different callers.
 
-## System trade-offs
+| API | Returns |
+|---|---|
+| `generate_sql(model, contract, dialect)` | SQL string |
+| `compile_contract(model, contract, dialect)` | `CompileResult` containing SQL, the verified logical plan, the adapted physical plan and lineage |
 
-### Correctness before speed
+Both use the same compiler. The standard compiler is initialized lazily and reused across calls. A caller can also construct a separate `Compiler` with its own registry.
 
-The plan is checked twice: once in the verify step, and again inside adapt after the strategies change it. Every refusal stops the call. A typical call still takes 0.17 to 0.36 ms against a 10 ms budget, so the checks stay. If the budget were tight, the second check could move to the tests.
+## 2. Compilation lifecycle
 
-### A pure function with no cache
+### Initialization
 
-`generate_sql` keeps no state between calls except the registry. The resolve step builds the catalog from the semantic model on every call, and no compiled SQL is cached. This keeps the output a function of the three arguments only. The cost is repeated work: a caller with a large model and repeated contracts pays to read the model each time. A cache keyed on a hash of the model and the contract would remove that, at the price of memory and cache invalidation.
+On the first call to the public API, Walt discovers the built-in plug-ins, reads their manifests and dialect profiles, validates the registry and builds the pipeline. This initialization is shared by subsequent calls.
 
-### The compiler never sees the database
+`Registry.standard()` loads plug-ins from Walt's own distribution. Loading third-party packages requires an explicit registry choice, such as `Registry.discover(allow=...)`. Discovery can execute installed plug-in code, so the caller determines which packages to trust.
 
-The compiler works from the semantic model and the dialect profile alone. It cannot tell whether a table exists, whether a column holds what the model says, or whether a database really supports a feature its profile claims. The tests cover the last point by running a probe query for each claimed feature on DuckDB and Postgres. The first two depend on the semantic model being right.
+There are two independent dependency orders.
 
-### Extensible before simple
+- The pipeline orders steps using their declared `needs` and `provides`. Missing providers, duplicate providers and dependency cycles are rejected when the pipeline is constructed.
+- The registry orders extensions using the `after` dependencies in their manifests. This determines how extensions cooperate when building the plan.
 
-There are seven kinds of plug-in for five extensions and three dialects. Today a hard-coded version would be shorter and easier to read. The plug-in design pays off once a second team adds a contract key or a database without editing this package, and `examples/plugin/` shows that path works.
+### Per request
 
-### Growth is linear in the contract
+```mermaid
+flowchart TD
+    subgraph F["Front end"]
+        R["Read"] --> S["Resolve"] --> C["Check"] --> L["Lower"]
+    end
+    subgraph M["Middle end"]
+        RW["Rewrite"] --> V["Verify"]
+    end
+    subgraph B["Back end"]
+        A["Adapt"] --> P["Spell"]
+    end
+    L -->|Logical plan| RW
+    V -->|Verified plan| A
+    P --> O["SQL"]
+```
 
-Each added metric costs about 37 µs, and 200 metrics take about 8 ms. Ten times the vocabulary in the semantic model costs little, because the catalog looks names up by key and finds join paths breadth first. Ten times the keys in one contract is the risk: at that size a call reaches the 10 ms budget.
+Each request starts with a fresh state dictionary containing `contract`, `model` and `dialect`. Steps read the values they need and add their results to that dictionary.
 
-### Readable SQL before shortest SQL
+| Step | Responsibility | Main output |
+|---|---|---|
+| Read | Reject unknown contract fields, validate field schemas and parse extension-specific values. | `specs` |
+| Resolve | Build a catalog from the semantic model and resolve metric and dimension names. | `query` |
+| Check | Validate semantic rules across contract fields, such as the requirement for grouping before a grand total. | `checked` |
+| Lower | Assemble predicates, joins, grouping keys, measures, sorting and output expressions into a logical plan. | `plan` |
+| Rewrite | Apply rules intended to preserve the answer while simplifying the plan. | `rewritten`, `rewrites` |
+| Verify | Check the logical plan for valid references, types and grain. | `verified` |
+| Adapt | Select dialect strategies, check functions and identifier lengths, and verify the adapted plan. | `physical`, `target`, `used`, `strategies` |
+| Spell | Render the physical plan with the dialect's printer. | `sql` |
 
-The output always has a fixed `ORDER BY`, column aliases and one subquery when a total row or computed columns need it. Two rewrite rules remove what is not needed. The SQL is longer than a hand-written query, but a reviewer can match each part to the contract.
+After the pipeline succeeds, the compiler builds the lineage stamp and returns the result.
 
-### No types in the semantic model
+## 3. How the logical plan is built
 
-The model names tables, columns and joins, not types. The compiler therefore compares periods as text and casts group labels to text for the total row. This keeps the model format small. The cost is casts in the SQL, which stop Postgres from using an index on those columns.
+The catalog resolves business names and searches for the shortest valid join paths from the fact table. Extensions contribute to a shared `PlanBuilder`, which assembles one tree of relational blocks and expressions. After lowering, the plan can be processed without knowledge of the original contract fields.
 
-## Patterns and their trade-offs
+Consider [contract C](../tests/contracts/totals/C.json), which requests the number of unique orders by region, including a grand total.
 
-### A compiler with an intermediate plan
+```json
+{
+  "metrics": [{"name": "order_count"}],
+  "group_by": ["region"],
+  "totals": "grand"
+}
+```
 
-The contract becomes a plan, a tree of blocks such as `Scan`, `Join`, `Filter` and `Aggregate`, and only the last step turns the plan into SQL. This is the front end, middle end and back end of a classic compiler.
+```mermaid
+flowchart TD
+    S["Scan fact_sales"] --> J["Join dim_store"]
+    J --> A["Aggregate distinct orders by region and grand total"]
+    A --> O["Sort by total flag and region"]
+    O --> C["Compute region label and order count"]
+```
 
-- **Rejected:** building the SQL string straight from the contract, or filling SQL templates.
-- **Gain:** checks run on a tree, not on text. A new database touches only the back end, and a new contract key touches only the front end.
-- **Cost:** more code and more concepts. A template version of the three questions would be a few hundred lines, against 2,618.
+The `metrics` extension chooses the fact table and creates a distinct-count measure. The `group_by` extension creates the region key and sort order. The `totals` extension enables a separate total aggregation and labels its output. The builder inserts the required join.
 
-### A pipeline of steps ordered by what they need
+This gives a concrete correctness requirement. The sample data has 4, 3 and 2 distinct orders in its three regions, but only 8 distinct orders overall. The total must be calculated over the original rows because an order can appear in more than one region.
 
-Each step declares the values it `needs` and `provides`. `core/pass_runner.py` orders the steps with `graphlib`, and refuses at start-up when a value has no provider, has two providers, or the steps form a cycle.
+The built-in plan blocks are frozen dataclasses. Rewrites and dialect strategies use tree transformations to produce revised plans. The verified logical plan expresses the intended computation independently of SQL syntax, while the physical plan expresses that computation using the constructs available in the chosen dialect.
 
-- **Rejected:** a fixed list of function calls in `compiler.py`.
-- **Gain:** a plug-in can add a step, such as a cost check after `verify`, without editing the compiler.
-- **Cost:** the order is computed, not written down, so a reader must follow the `needs` names to see it.
+## 4. Dialect adaptation
 
-### A microkernel with plug-ins
+Dialect profiles describe supported capabilities, the versions that introduced them, identifier conventions, SQL types and function spellings. The ANSI profile supplies defaults inherited by the DuckDB and Postgres profiles.
 
-The core knows no contract key, database or model format. Extensions, dialects, strategies, measure kinds, rewrite rules, catalog adapters and steps all register through Python entry points. The built-in ones use the same entry points as `examples/plugin/`.
+The adapter selects the first compatible strategy for each construct. Registered plug-in strategies take precedence over built-in strategies.
 
-- **Rejected:** hard-coded imports of the five extensions and three dialects.
-- **Gain:** a third party adds a database or a contract key as a separate package, without forking.
-- **Cost:** indirection that five extensions and three dialects do not need yet. Discovery scans the installed entry points once per process. A broken plug-in fails at load time, not at import time.
+| Logical construct | Native strategy | Fallback strategy |
+|---|---|---|
+| Conditional measure | `FILTER (WHERE ...)` | `CASE WHEN` inside the aggregation |
+| Grand total | `GROUPING SETS` | Grouped and ungrouped aggregations with `UNION ALL` |
+| Explicit null ordering | `NULLS FIRST/LAST` | Additional sort expression using `CASE` |
+| Fractional division | Native division | Cast an operand to a real type |
 
-### One folder per contract key
+For example, DuckDB supports both `FILTER` and `GROUPING SETS`. Postgres 9.4 supports `FILTER` but needs the `UNION ALL` strategy for totals. The ANSI profile uses the fallback forms for both.
 
-Each extension is a vertical slice: a manifest with the key, its JSON schema, its order and its errors, and code with `read`, `check` and `lower`. Extensions add parts to a shared builder, and the builder assembles one plan.
+The final dialect gate checks that unsupported constructs do not remain and runs the plan checker again. When a required capability, strategy or function spelling is unavailable, compilation fails with a diagnostic. The printer is responsible for rendering the selected plan, including identifier quoting and literal escaping.
 
-- **Rejected:** one large function that handles every key.
-- **Gain:** a new key is a new folder. The other extensions and the core stay unchanged.
-- **Cost:** keys that interact, such as `totals` with `compare`, need an agreed order and shared plan blocks. The manifest's `after` list carries that order, and the order can only grow by convention.
+## 5. Extension boundaries
 
-### Immutable plan and tree rewrites
+The registry is the assembly point. Six plug-in kinds are discoverable through Python entry points, and pipeline steps can be supplied when constructing a registry.
 
-Every plan block is a frozen dataclass. Rewrite rules and dialect strategies return a new tree through one `transform` function, and never change a block in place.
+| Extension point | Responsibility |
+|---|---|
+| Contract extension | Own a contract field, validate its value and contribute to the logical plan. |
+| Catalog adapter | Convert a semantic model format into a common catalog. |
+| Measure kind | Describe supported aggregations and how a measure can be combined into totals. |
+| Rewrite rule | Simplify a logical plan. |
+| Dialect | Describe a database's capabilities and SQL spelling. |
+| Strategy | Express a logical construct in a form the target dialect supports. |
+| Pipeline step | Add another stage through declared inputs and outputs. Steps are configured programmatically. |
 
-- **Rejected:** a mutable tree that each step edits.
-- **Gain:** a step cannot break another step's input. The verify step can check the tree again after each rewrite, and equal inputs give equal trees, which keeps the output byte-identical.
-- **Cost:** each rewrite copies the changed block and every block above it, so large plans allocate more. A call grows by about 37 µs per metric, and 200 metrics take about 8 ms of the 10 ms budget.
+Each built-in contract extension has a `manifest.toml` and an implementation. The manifest describes its field, schema, dependencies and requirements. Its implementation handles reading, resolving, semantic checking and lowering.
 
-### Strategy pattern for database differences
+For instance, `compare` runs after `metrics` because it replaces each measure with conditional measures for the requested periods. `totals` runs after grouping, metrics and comparison so it can operate on their combined contributions.
 
-A dialect profile, a TOML file, lists the features a database has and the version that added each one. When a feature is missing, `dialects/adapt.py` picks a `Strategy` that writes the same answer another way, such as `CASE WHEN` instead of `FILTER`. With no strategy left, it refuses.
+The package boundaries keep database-specific behavior in `dialects/`, contract semantics in `extensions/`, and orchestration in `compiler/`. The core supplies the plan language, checker, diagnostics and pipeline runner. [Architecture tests](../tests/architecture/test_boundaries.py) check permitted imports, standard-library-only dependencies and the absence of contract-field names in the layers that process plans.
 
-- **Rejected:** `if dialect == "postgres"` branches in the printer.
-- **Gain:** a new database is mostly data. A new fallback is one strategy, and every database that lacks the feature gets it.
-- **Cost:** the profile can claim a feature the database lacks. `tests/integration/test_probes.py` runs each claimed feature against the real database to catch that.
+Third-party plug-ins use [`contract_sql.plugins`](../src/contract_sql/plugins.py) for the public plug-in types. The [example package](../examples/plugin/) demonstrates a separate contract extension and MySQL dialect registered without modifying Walt.
 
-### Decisions apart from printing
+## 6. Correctness and reproducibility
 
-The adapt step makes every choice about the database. The printer in `dialects/printer.py` only spells the plan. A dialect changes spelling by overriding printer methods, as the MySQL example does for one method.
+### Validation and failure handling
 
-- **Rejected:** a printer that decides and prints in one pass.
-- **Gain:** the printer has no branches to test per database. Every decision is in a tree that the verify step can check.
-- **Cost:** two places to look when SQL looks wrong: adapt for what was chosen, the printer for how it was written.
+| Risk | Current safeguard |
+|---|---|
+| Invalid or unsupported contract | Manifest schema validation and extension-level checks. |
+| Unknown metric or dimension names | Catalog resolution and named diagnostics. |
+| Fan-out joins that multiply fact rows | Join paths restricted to declared many-to-one and one-to-one relationships. Ambiguous shortest paths are refused. |
+| Incorrect aggregation grain or invalid expression references | Logical plan verification followed by verification after dialect adaptation. |
+| Unsupported SQL constructs | Capability checks, strategy selection and the dialect gate. |
+| Identifier or literal escaping | Dialect-aware SQL rendering and execution tests. |
 
-### Layers enforced by a test
+The public `ContractError` hierarchy reports input and dialect refusals using stable error codes, messages and optional paths and hints. Internal plan failures use `CompilerBug` and `PlanInvalid`. Invalid plug-in configurations use `ExtensionConflict`. A failed compilation does not return a SQL result.
 
-Each package may import only the layers below it, and `tests/architecture/test_boundaries.py` fails the build when an import crosses a boundary. Plug-in code imports only from `contract_sql.plugins`.
+### Determinism and lineage
 
-- **Rejected:** layers kept by convention only.
-- **Gain:** the boundaries stay true as the code grows.
-- **Cost:** a cross-layer shortcut is never allowed, even when it is the shortest path.
+For a fixed compiler version, registry configuration and inputs, the intended output is byte-identical SQL. Registry discovery is ordered, extension and pipeline dependencies determine execution order, and the printer uses consistent formatting. Grouped queries include explicit sorting. The compiler does not cache catalogs or compiled SQL between requests.
 
-### Fail fast with named errors
+The lineage stamp contains:
 
-Every step can stop the compile with a diagnostic that has a code, a place in the contract and a hint. A plan that fails `verify` is reported as a compiler bug, and no SQL is written.
+- Compiler version, dialect label (including its requested version, if any) and a dialect fingerprint.
+- SHA-256 hashes of the contract and semantic model using canonical JSON object-key ordering.
+- Model format, used extension versions and extension options.
+- Applied rewrite rule names and selected dialect strategies.
 
-- **Rejected:** best-effort SQL with warnings.
-- **Gain:** a wrong number never looks like a right one. Callers can act on the error code.
-- **Cost:** a contract that could get a close answer gets none.
+Lineage helps correlate a compilation with its inputs and configuration. It is not a record of the database contents at execution time or a complete fingerprint of arbitrary third-party plug-in code.
+
+### How the guarantees are tested
+
+| Test layer | Evidence |
+|---|---|
+| Unit | Repeated calls, JSON object-key ordering, exact SQL golden files, refusals, lineage, checker and speed. |
+| Integration | Expected result rows, generated contracts, joins, escaping and database capability probes. |
+| Architecture | Import boundaries, extension and dialect registration, plug-in compatibility and type checking. |
+
+DuckDB execution runs locally. Postgres execution is enabled through `WALT_PG_DSN`. Tests also use reduced DuckDB and Postgres dialect profiles to exercise fallback strategies.
+
+## 7. Design decisions and trade-offs
+
+| Decision | Benefit | Cost |
+|---|---|---|
+| Intermediate plan with separate verification and rendering | Shared correctness checks and database-independent analytical semantics. | More abstractions and tree traversals than SQL templates. |
+| Dependency-ordered pipeline and registry | New integrations and stages can be configured with localized changes. | Discovery overhead, indirection and more interfaces to maintain. |
+| Frozen plan blocks and explicit rewrites | Inspectable logical and physical plans with recorded rewrite choices. | Additional allocations for revised trees. |
+| Capability-driven dialect strategies | One fallback can serve several dialects and database versions. | Claims and strategy equivalence need execution tests. |
+| Compile from the semantic model alone | No database connection is needed during compilation. | Correctness depends on the accuracy of the supplied model. |
+| No result or catalog cache | Simple request isolation and reproducibility. | Repeated model parsing and join-path searches. |
+| Small semantic model without column types | Easier configuration. | Limited static validation and casts that may affect database query performance. |
+
+### Performance
+
+The [README benchmark](../README.md#speed) reports typical warm compilation times of 0.17–0.36 ms, against a 10 ms budget. The first call has extra registry initialization cost. The benchmark's stress case reaches a median of 7.91 ms for 200 filtered metrics with grouping and a grand total.
+
+These figures are specific to the measured workload and provide no worst-case bound. Large contracts, complex relationship graphs and third-party plug-ins may have different costs. The speed test checks median warm-call latency, and `scripts/bench.py` measures cold starts, latency distributions and individual pipeline stages. Compilation latency is separate from the execution cost of generated SQL.
+
+## 8. Current limits
+
+- Metrics in one contract must share a fact table. Multi-fact queries and joins that can increase the fact grain are outside the current supported scope.
+- The catalog trusts declared relationship cardinalities. It cannot verify uniqueness, column existence or physical types against live data.
+- The plan checker has a limited type system. Base column types are unknown, and period comparisons use text casts.
+- Dialect profiles and execution tests cover selected SQL features. They do not prove correctness on every database version, schema or input.
+- Identifier validation currently rejects exact duplicate aliases, but case-insensitive alias collisions can still cause incorrect references in DuckDB. For example, comparing metrics aliased as `rev` and `REV` can return the same values for both. Dialect-aware collision checking remains a correctness improvement.
+- New analytical features can often use the existing plan language. Features requiring new relational constructs or aggregation semantics may also need changes to the builder, checker, adapter and printer.
+
+These limits define where the compiler's current checks end and where further validation or implementation is required.
